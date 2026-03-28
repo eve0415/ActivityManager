@@ -70,6 +70,9 @@ final class ProcessListViewModel {
         } else {
             self.showSystemProcesses = UserDefaults.standard.bool(forKey: "showSystemProcesses")
         }
+
+        // Read default per-core preference
+        self.showPerCore = UserDefaults.standard.bool(forKey: "defaultPerCore")
     }
 
     // MARK: - Lifecycle
@@ -93,6 +96,9 @@ final class ProcessListViewModel {
     // MARK: - Refresh
 
     func refresh() async {
+        // Sync preferences that may change via Settings window
+        syncPreferences()
+
         let entries = await monitor.snapshot()
         let groups = await monitor.groupedByApp(entries)
         await monitor.updateProcessCount(entries.count)
@@ -100,6 +106,15 @@ final class ProcessListViewModel {
 
         self.appGroups = applyFiltersAndSort(groups)
         self.systemMetrics = metrics
+    }
+
+    private func syncPreferences() {
+        let storedShowSystem = UserDefaults.standard.object(forKey: "showSystemProcesses") == nil
+            ? true
+            : UserDefaults.standard.bool(forKey: "showSystemProcesses")
+        if showSystemProcesses != storedShowSystem {
+            showSystemProcesses = storedShowSystem
+        }
     }
 
     // MARK: - Filtering & Sorting
