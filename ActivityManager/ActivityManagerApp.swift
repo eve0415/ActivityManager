@@ -12,6 +12,12 @@ struct ActivityManagerApp: App {
                 }
         }
         .defaultSize(width: 900, height: 650)
+        .commands {
+            CommandMenu("View") {
+                Toggle("Show System Processes", isOn: $viewModel.showSystemProcesses)
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+            }
+        }
 
         Settings {
             SettingsView()

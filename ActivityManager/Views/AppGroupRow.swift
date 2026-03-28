@@ -5,19 +5,23 @@ struct AppGroupRow: View {
     let icon: NSImage
     let useBinaryUnits: Bool
     let showThreads: Bool
+    var showPID: Bool = false
+    var showProcessCount: Bool = false
+    var showArchitecture: Bool = false
+    var isExpanded: Bool = false
+    var onToggleExpand: (() -> Void)?
     let onQuit: () -> Void
     let onForceQuit: () -> Void
     let onQuitProcess: (ProcessEntry) -> Void
     let onForceQuitProcess: (ProcessEntry) -> Void
-
-    @State private var isExpanded = false
+    var onGetInfo: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) {
-                        isExpanded.toggle()
+                        onToggleExpand?()
                     }
                 } label: {
                     Image(systemName: "chevron.right")
@@ -46,7 +50,7 @@ struct AppGroupRow: View {
 
                 Spacer()
 
-                StatCell(value: group.formattedCPU, width: 70)
+                StatCell(value: group.formattedCPU, width: 70, color: cpuColor(group.totalCPU))
                 StatCell(
                     value: group.formattedMemory(binary: useBinaryUnits),
                     width: 80
@@ -54,10 +58,21 @@ struct AppGroupRow: View {
                 if showThreads {
                     StatCell(value: "\(group.totalThreads)", width: 60)
                 }
+                if showPID {
+                    StatCell(value: "\(group.processes.first?.id.pid ?? 0)", width: 60)
+                }
+                if showProcessCount {
+                    StatCell(value: "\(group.processCount)", width: 40)
+                }
+                if showArchitecture {
+                    StatCell(value: group.processes.first?.architecture ?? "—", width: 70)
+                }
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
             .contextMenu {
+                Button("Get Info") { onGetInfo?() }
+                Divider()
                 Button("Quit \(group.displayName)") { onQuit() }
                 Button("Force Quit \(group.displayName)", role: .destructive) { onForceQuit() }
             }
@@ -85,13 +100,22 @@ struct AppGroupRow: View {
 
                             Spacer()
 
-                            StatCell(value: process.formattedCPU, width: 70)
+                            StatCell(value: process.formattedCPU, width: 70, color: cpuColor(process.cpuUsage))
                             StatCell(
                                 value: process.formattedMemory(binary: useBinaryUnits),
                                 width: 80
                             )
                             if showThreads {
                                 StatCell(value: "\(process.threadCount)", width: 60)
+                            }
+                            if showPID {
+                                StatCell(value: "\(process.id.pid)", width: 60)
+                            }
+                            if showProcessCount {
+                                Spacer().frame(width: 40)
+                            }
+                            if showArchitecture {
+                                StatCell(value: process.architecture, width: 70)
                             }
                         }
                         .padding(.vertical, 2)
@@ -119,5 +143,11 @@ struct AppGroupRow: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+    }
+
+    private func cpuColor(_ cpu: Double) -> Color? {
+        if cpu > 70 { return .red }
+        if cpu > 30 { return .orange }
+        return nil
     }
 }

@@ -134,10 +134,22 @@ struct ProcessesTabView: View {
                             icon: viewModel.icon(for: group),
                             useBinaryUnits: viewModel.useBinaryUnits,
                             showThreads: showThreads,
+                            showPID: showPID,
+                            showProcessCount: showProcessCount,
+                            showArchitecture: showArchitecture,
+                            isExpanded: viewModel.expandedGroupIDs.contains(group.id),
+                            onToggleExpand: {
+                                if viewModel.expandedGroupIDs.contains(group.id) {
+                                    viewModel.expandedGroupIDs.remove(group.id)
+                                } else {
+                                    viewModel.expandedGroupIDs.insert(group.id)
+                                }
+                            },
                             onQuit: { viewModel.quit(group: group) },
                             onForceQuit: { viewModel.forceQuit(group: group) },
                             onQuitProcess: { viewModel.quit(process: $0) },
-                            onForceQuitProcess: { viewModel.forceQuit(process: $0) }
+                            onForceQuitProcess: { viewModel.forceQuit(process: $0) },
+                            onGetInfo: { viewModel.getInfoGroupID = group.id }
                         )
                         .padding(.horizontal, 16)
                         .background(backgroundFor(group))

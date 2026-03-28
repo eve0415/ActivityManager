@@ -24,14 +24,12 @@ final class ProcessListViewModel {
     var sortOrder: SortOrder = .cpu
     var sortAscending: Bool = false
     var selectedGroupID: String?
-    var selectedProcessID: ProcessEntry.Identity?
     var expandedGroupIDs: Set<String> = []
     var focusedGroupIndex: Int?
     var getInfoGroupID: String?
     var selectedTab: Tab = .processes
     var selectedPerformanceMetric: PerformanceMetric = .cpu
     var showPerCore: Bool = false
-    var isInspectorVisible: Bool = false // TODO: Remove in Phase 4 (compatibility shim)
     var showSystemProcesses: Bool {
         didSet { UserDefaults.standard.set(showSystemProcesses, forKey: "showSystemProcesses") }
     }
@@ -219,11 +217,6 @@ final class ProcessListViewModel {
     var selectedGroup: AppGroup? {
         guard let id = selectedGroupID else { return nil }
         return appGroups.first { $0.id == id }
-    }
-
-    var selectedProcess: ProcessEntry? {
-        guard let id = selectedProcessID else { return nil }
-        return appGroups.flatMap(\.processes).first { $0.id == id }
     }
 
     // MARK: - Actions

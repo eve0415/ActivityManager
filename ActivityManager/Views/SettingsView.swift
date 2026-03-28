@@ -19,6 +19,7 @@ struct GeneralSettingsTab: View {
     @AppStorage("showSystemProcesses") private var showSystemProcesses: Bool = true
     @AppStorage("launchAtLogin") private var launchAtLogin: Bool = false
     @AppStorage("numberFormat") private var numberFormat: String = "decimal"
+    @AppStorage("defaultPerCore") private var defaultPerCore: Bool = false
 
     var body: some View {
         Form {
@@ -57,6 +58,11 @@ struct GeneralSettingsTab: View {
             Picker("Number Format", selection: $numberFormat) {
                 Text("Decimal (GB, MB)").tag("decimal")
                 Text("Binary (GiB, MiB)").tag("binary")
+            }
+
+            Section("Performance") {
+                LabeledContent("History Duration", value: "5 minutes")
+                Toggle("Show Per-Core CPU by Default", isOn: $defaultPerCore)
             }
         }
         .formStyle(.grouped)
