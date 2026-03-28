@@ -2,6 +2,17 @@ import Foundation
 import Observation
 import AppKit
 
+nonisolated enum Tab: String, Sendable {
+    case processes
+    case performance
+}
+
+nonisolated enum PerformanceMetric: String, CaseIterable, Identifiable, Sendable {
+    case cpu = "CPU"
+    case memory = "Memory"
+    var id: String { rawValue }
+}
+
 @Observable
 @MainActor
 final class ProcessListViewModel {
@@ -11,9 +22,19 @@ final class ProcessListViewModel {
     var systemMetrics: SystemMetrics?
     var searchText: String = ""
     var sortOrder: SortOrder = .cpu
+    var sortAscending: Bool = false
     var selectedGroupID: String?
     var selectedProcessID: ProcessEntry.Identity?
-    var isInspectorVisible: Bool = false
+    var expandedGroupIDs: Set<String> = []
+    var focusedGroupIndex: Int?
+    var getInfoGroupID: String?
+    var selectedTab: Tab = .processes
+    var selectedPerformanceMetric: PerformanceMetric = .cpu
+    var showPerCore: Bool = false
+    var isInspectorVisible: Bool = false // TODO: Remove in Phase 4 (compatibility shim)
+    var showSystemProcesses: Bool {
+        didSet { UserDefaults.standard.set(showSystemProcesses, forKey: "showSystemProcesses") }
+    }
 
     // MARK: - Private State
 
@@ -30,11 +51,6 @@ final class ProcessListViewModel {
         return stored > 0 ? stored : 2.0
     }
 
-    var showSystemProcesses: Bool {
-        if UserDefaults.standard.object(forKey: "showSystemProcesses") == nil { return true }
-        return UserDefaults.standard.bool(forKey: "showSystemProcesses")
-    }
-
     var useBinaryUnits: Bool {
         UserDefaults.standard.string(forKey: "numberFormat") == "binary"
     }
@@ -48,6 +64,13 @@ final class ProcessListViewModel {
         if let stored = UserDefaults.standard.string(forKey: "defaultSortOrder"),
            let order = SortOrder(rawValue: stored) {
             self.sortOrder = order
+        }
+
+        // Read show system processes from settings
+        if UserDefaults.standard.object(forKey: "showSystemProcesses") == nil {
+            self.showSystemProcesses = true
+        } else {
+            self.showSystemProcesses = UserDefaults.standard.bool(forKey: "showSystemProcesses")
         }
     }
 
@@ -74,6 +97,7 @@ final class ProcessListViewModel {
     func refresh() async {
         let entries = await monitor.snapshot()
         let groups = await monitor.groupedByApp(entries)
+        await monitor.updateProcessCount(entries.count)
         let metrics = await monitor.systemMetrics()
 
         self.appGroups = applyFiltersAndSort(groups)
@@ -102,15 +126,17 @@ final class ProcessListViewModel {
     }
 
     private func sortGroups(_ groups: [AppGroup]) -> [AppGroup] {
+        let asc = sortAscending
         switch sortOrder {
         case .cpu:
-            return groups.sorted { $0.totalCPU > $1.totalCPU }
+            return groups.sorted { asc ? $0.totalCPU < $1.totalCPU : $0.totalCPU > $1.totalCPU }
         case .memory:
-            return groups.sorted { $0.totalMemoryBytes > $1.totalMemoryBytes }
+            return groups.sorted { asc ? $0.totalMemoryBytes < $1.totalMemoryBytes : $0.totalMemoryBytes > $1.totalMemoryBytes }
         case .name:
-            return groups.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+            let order: ComparisonResult = asc ? .orderedAscending : .orderedDescending
+            return groups.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == order }
         case .processes:
-            return groups.sorted { $0.processCount > $1.processCount }
+            return groups.sorted { asc ? $0.processCount < $1.processCount : $0.processCount > $1.processCount }
         }
     }
 

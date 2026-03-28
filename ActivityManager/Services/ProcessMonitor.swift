@@ -54,12 +54,16 @@ nonisolated private struct BundleInfo: Sendable {
 actor ProcessMonitor {
     private var previousSnapshots: [ProcessEntry.Identity: CPUTimeSnapshot] = [:]
     private var previousCPUTicks: (user: UInt64, system: UInt64, idle: UInt64)?
+    private var previousPerCoreTicks: [[UInt64]]?
     private var cpuHistory: [Double] = []
     private var memoryHistory: [Double] = []
+    private var perCoreHistory: [[Double]] = []
     private var bundleCache: [String: BundleInfo?] = [:]
     private let timebaseNanos: Double
+    private var cachedCoreLayout: CoreLayout?
+    private var lastProcessCount: Int = 0
 
-    private let maxHistoryCount = 30
+    private let maxHistoryCount = 150
 
     init() {
         var info = mach_timebase_info_data_t()
@@ -115,6 +119,7 @@ actor ProcessMonitor {
     func systemMetrics() -> SystemMetrics {
         let memoryMetrics = getMemoryMetrics()
         let cpuMetrics = getCPUMetrics()
+        let layout = queryCoreLayout(processorCount: cpuMetrics.perCore.count)
 
         let totalCPU = cpuMetrics.user + cpuMetrics.system
         cpuHistory.append(totalCPU)
@@ -133,6 +138,20 @@ actor ProcessMonitor {
             memoryHistory.removeFirst(memoryHistory.count - maxHistoryCount)
         }
 
+        // Per-core history
+        let coreCount = cpuMetrics.perCore.count
+        if perCoreHistory.count != coreCount {
+            perCoreHistory = [[Double]](repeating: [], count: coreCount)
+        }
+        for i in 0..<coreCount {
+            perCoreHistory[i].append(cpuMetrics.perCore[i])
+            if perCoreHistory[i].count > maxHistoryCount {
+                perCoreHistory[i].removeFirst(perCoreHistory[i].count - maxHistoryCount)
+            }
+        }
+
+        let free = memoryMetrics.total - memoryMetrics.used - memoryMetrics.cached
+
         return SystemMetrics(
             totalMemoryBytes: memoryMetrics.total,
             usedMemoryBytes: memoryMetrics.used,
@@ -140,13 +159,22 @@ actor ProcessMonitor {
             activeMemoryBytes: memoryMetrics.active,
             wiredMemoryBytes: memoryMetrics.wired,
             compressedMemoryBytes: memoryMetrics.compressed,
+            freeMemoryBytes: free,
             cpuUserPercent: cpuMetrics.user,
             cpuSystemPercent: cpuMetrics.system,
             cpuIdlePercent: cpuMetrics.idle,
             uptimeSeconds: ProcessInfo.processInfo.systemUptime,
             cpuHistory: cpuHistory,
-            memoryHistory: memoryHistory
+            memoryHistory: memoryHistory,
+            perCoreUsage: cpuMetrics.perCore,
+            perCoreHistory: perCoreHistory,
+            coreLayout: layout,
+            processCount: lastProcessCount
         )
+    }
+
+    func updateProcessCount(_ count: Int) {
+        lastProcessCount = count
     }
 
     // MARK: - Process Enumeration
@@ -312,7 +340,10 @@ actor ProcessMonitor {
 
     private func findBundleInPath(_ path: String) -> BundleInfo? {
         var url = URL(fileURLWithPath: path)
+        var bestMatch: BundleInfo?
 
+        // Walk to outermost .app — handles Electron helpers nested like:
+        // Discord.app/Contents/Frameworks/Discord Helper (GPU).app/Contents/MacOS/...
         while url.path != "/" {
             url = url.deletingLastPathComponent()
             if url.pathExtension == "app" {
@@ -321,7 +352,7 @@ actor ProcessMonitor {
                         ?? bundle.infoDictionary?["CFBundleName"] as? String
                         ?? url.deletingPathExtension().lastPathComponent
                     let bundleID = bundle.bundleIdentifier ?? url.path
-                    return BundleInfo(
+                    bestMatch = BundleInfo(
                         bundleID: bundleID,
                         displayName: displayName,
                         bundlePath: url.path
@@ -329,7 +360,7 @@ actor ProcessMonitor {
                 }
             }
         }
-        return nil
+        return bestMatch
     }
 
     private func findXPCServiceBundle(_ path: String) -> BundleInfo? {
@@ -387,7 +418,7 @@ actor ProcessMonitor {
         return (total, used, cached, active, wired, compressed)
     }
 
-    private func getCPUMetrics() -> (user: Double, system: Double, idle: Double) {
+    private func getCPUMetrics() -> (user: Double, system: Double, idle: Double, perCore: [Double]) {
         var processorCount: natural_t = 0
         var processorInfo: processor_info_array_t?
         var processorInfoCount: mach_msg_type_number_t = 0
@@ -401,7 +432,7 @@ actor ProcessMonitor {
         )
 
         guard result == KERN_SUCCESS, let info = processorInfo else {
-            return (0, 0, 100)
+            return (0, 0, 100, [])
         }
 
         defer {
@@ -413,13 +444,23 @@ actor ProcessMonitor {
         var totalSystem: UInt64 = 0
         var totalIdle: UInt64 = 0
 
+        // Capture per-core ticks: [user+nice, system, idle] per core
+        var currentPerCoreTicks = [[UInt64]](repeating: [0, 0, 0], count: Int(processorCount))
+
         for i in 0..<Int(processorCount) {
             let offset = Int(CPU_STATE_MAX) * i
-            totalUser += UInt64(info[offset + Int(CPU_STATE_USER)]) + UInt64(info[offset + Int(CPU_STATE_NICE)])
-            totalSystem += UInt64(info[offset + Int(CPU_STATE_SYSTEM)])
-            totalIdle += UInt64(info[offset + Int(CPU_STATE_IDLE)])
+            let user = UInt64(info[offset + Int(CPU_STATE_USER)]) + UInt64(info[offset + Int(CPU_STATE_NICE)])
+            let system = UInt64(info[offset + Int(CPU_STATE_SYSTEM)])
+            let idle = UInt64(info[offset + Int(CPU_STATE_IDLE)])
+
+            totalUser += user
+            totalSystem += system
+            totalIdle += idle
+
+            currentPerCoreTicks[i] = [user, system, idle]
         }
 
+        // Aggregate CPU percentages
         let userPercent: Double
         let systemPercent: Double
         let idlePercent: Double
@@ -445,8 +486,46 @@ actor ProcessMonitor {
             idlePercent = 100
         }
 
-        previousCPUTicks = (user: totalUser, system: totalSystem, idle: totalIdle)
+        // Per-core CPU percentages
+        var perCore = [Double](repeating: 0, count: Int(processorCount))
+        if let previousPerCore = previousPerCoreTicks, previousPerCore.count == Int(processorCount) {
+            for i in 0..<Int(processorCount) {
+                let deltaUser = currentPerCoreTicks[i][0] - previousPerCore[i][0]
+                let deltaSystem = currentPerCoreTicks[i][1] - previousPerCore[i][1]
+                let deltaIdle = currentPerCoreTicks[i][2] - previousPerCore[i][2]
+                let deltaTotal = Double(deltaUser + deltaSystem + deltaIdle)
+                if deltaTotal > 0 {
+                    perCore[i] = Double(deltaUser + deltaSystem) / deltaTotal * 100
+                }
+            }
+        }
 
-        return (userPercent, systemPercent, idlePercent)
+        previousCPUTicks = (user: totalUser, system: totalSystem, idle: totalIdle)
+        previousPerCoreTicks = currentPerCoreTicks
+
+        return (userPercent, systemPercent, idlePercent, perCore)
+    }
+
+    private func queryCoreLayout(processorCount: Int) -> CoreLayout {
+        if let cached = cachedCoreLayout { return cached }
+
+        var perfCount: Int32 = 0
+        var effCount: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+
+        let perfResult = sysctlbyname("hw.perflevel0.logicalcpu", &perfCount, &size, nil, 0)
+        size = MemoryLayout<Int32>.size
+        let effResult = sysctlbyname("hw.perflevel1.logicalcpu", &effCount, &size, nil, 0)
+
+        let layout: CoreLayout
+        if perfResult == 0 && effResult == 0 {
+            layout = CoreLayout(performanceCores: Int(perfCount), efficiencyCores: Int(effCount))
+        } else {
+            // Intel or unknown — treat all as performance cores
+            layout = CoreLayout(performanceCores: processorCount, efficiencyCores: 0)
+        }
+
+        cachedCoreLayout = layout
+        return layout
     }
 }

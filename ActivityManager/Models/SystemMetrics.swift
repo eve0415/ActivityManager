@@ -1,5 +1,11 @@
 import Foundation
 
+nonisolated struct CoreLayout: Sendable {
+    let performanceCores: Int
+    let efficiencyCores: Int
+    var totalCores: Int { performanceCores + efficiencyCores }
+}
+
 nonisolated struct SystemMetrics: Sendable {
     let totalMemoryBytes: UInt64
     let usedMemoryBytes: UInt64
@@ -7,12 +13,17 @@ nonisolated struct SystemMetrics: Sendable {
     let activeMemoryBytes: UInt64
     let wiredMemoryBytes: UInt64
     let compressedMemoryBytes: UInt64
+    let freeMemoryBytes: UInt64
     let cpuUserPercent: Double
     let cpuSystemPercent: Double
     let cpuIdlePercent: Double
     let uptimeSeconds: TimeInterval
     let cpuHistory: [Double]
     let memoryHistory: [Double]
+    let perCoreUsage: [Double]
+    let perCoreHistory: [[Double]]
+    let coreLayout: CoreLayout
+    let processCount: Int
 
     var totalCPUPercent: Double {
         cpuUserPercent + cpuSystemPercent
