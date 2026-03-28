@@ -4,6 +4,7 @@ struct AppGroupRow: View {
     let group: AppGroup
     let icon: NSImage
     let useBinaryUnits: Bool
+    let showThreads: Bool
     let onQuit: () -> Void
     let onForceQuit: () -> Void
     let onQuitProcess: (ProcessEntry) -> Void
@@ -50,7 +51,9 @@ struct AppGroupRow: View {
                     value: group.formattedMemory(binary: useBinaryUnits),
                     width: 80
                 )
-                StatCell(value: "\(group.totalThreads)", width: 60)
+                if showThreads {
+                    StatCell(value: "\(group.totalThreads)", width: 60)
+                }
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -87,7 +90,9 @@ struct AppGroupRow: View {
                                 value: process.formattedMemory(binary: useBinaryUnits),
                                 width: 80
                             )
-                            StatCell(value: "\(process.threadCount)", width: 60)
+                            if showThreads {
+                                StatCell(value: "\(process.threadCount)", width: 60)
+                            }
                         }
                         .padding(.vertical, 2)
                         .contextMenu {

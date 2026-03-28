@@ -4,7 +4,7 @@ import Darwin
 // MARK: - libproc bridging
 
 private let PROC_PIDTASKINFO: Int32 = 4
-private let PROC_PIDARCHINFO_FLAVOR: Int32 = 19
+private let PROC_PIDARCHINFO_FLAVOR: Int32 = 13
 private let PROC_PIDPATHINFO_MAXSIZE: UInt32 = 4096
 
 private struct ProcTaskInfo {
@@ -51,7 +51,7 @@ private struct BundleInfo: Sendable {
 // MARK: - ProcessMonitor Actor
 
 actor ProcessMonitor {
-    private var previousSnapshots: [pid_t: CPUTimeSnapshot] = [:]
+    private var previousSnapshots: [ProcessEntry.Identity: CPUTimeSnapshot] = [:]
     private var previousCPUTicks: (user: UInt64, system: UInt64, idle: UInt64)?
     private var cpuHistory: [Double] = []
     private var memoryHistory: [Double] = []
@@ -79,9 +79,9 @@ actor ProcessMonitor {
             }
         }
 
-        // Prune stale snapshots
-        let currentPIDSet = Set(pids)
-        previousSnapshots = previousSnapshots.filter { currentPIDSet.contains($0.key) }
+        // Prune stale snapshots using composite identity (handles PID reuse)
+        let currentIdentities = Set(entries.map(\.id))
+        previousSnapshots = previousSnapshots.filter { currentIdentities.contains($0.key) }
 
         return entries
     }
@@ -170,6 +170,10 @@ actor ProcessMonitor {
         let path = String(cString: pathBuffer)
         let name = URL(fileURLWithPath: path).lastPathComponent
 
+        // Get PPID, start time, UID via sysctl (needed early for composite identity)
+        let (parentID, startTime, uid) = getProcessInfo(pid: pid)
+        let identity = ProcessEntry.Identity(pid: pid, startTime: startTime)
+
         // Get task info
         var taskInfo = ProcTaskInfo()
         let taskInfoSize = Int32(MemoryLayout<ProcTaskInfo>.size)
@@ -177,7 +181,7 @@ actor ProcessMonitor {
 
         let hasTaskInfo = taskResult == taskInfoSize
 
-        // Calculate CPU
+        // Calculate CPU using composite identity key (handles PID reuse)
         let cpuUsage: Double
         if hasTaskInfo {
             let currentSnapshot = CPUTimeSnapshot(
@@ -186,7 +190,7 @@ actor ProcessMonitor {
                 timestamp: timestamp
             )
 
-            if let previous = previousSnapshots[pid] {
+            if let previous = previousSnapshots[identity] {
                 let cpuDelta = currentSnapshot.totalTime - previous.totalTime
                 let wallDelta = Double(timestamp - previous.timestamp) * timebaseNanos
                 if wallDelta > 0 {
@@ -198,13 +202,10 @@ actor ProcessMonitor {
                 cpuUsage = 0
             }
 
-            previousSnapshots[pid] = currentSnapshot
+            previousSnapshots[identity] = currentSnapshot
         } else {
             cpuUsage = 0
         }
-
-        // Get PPID, start time, UID via sysctl
-        let (parentID, startTime, uid) = getProcessInfo(pid: pid)
 
         // Get architecture
         let architecture = getArchitecture(pid: pid)
@@ -218,7 +219,7 @@ actor ProcessMonitor {
         }
 
         return ProcessEntry(
-            id: .init(pid: pid, startTime: startTime),
+            id: identity,
             parentID: parentID,
             name: name,
             path: path,

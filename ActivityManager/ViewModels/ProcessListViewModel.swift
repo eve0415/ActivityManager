@@ -43,6 +43,12 @@ final class ProcessListViewModel {
 
     init(monitor: ProcessMonitor = ProcessMonitor()) {
         self.monitor = monitor
+
+        // Read default sort order from settings
+        if let stored = UserDefaults.standard.string(forKey: "defaultSortOrder"),
+           let order = SortOrder(rawValue: stored) {
+            self.sortOrder = order
+        }
     }
 
     // MARK: - Lifecycle

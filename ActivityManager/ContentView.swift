@@ -98,6 +98,7 @@ struct ContentView: View {
                             group: group,
                             icon: viewModel.icon(for: group),
                             useBinaryUnits: viewModel.useBinaryUnits,
+                            showThreads: showThreads,
                             onQuit: { viewModel.quit(group: group) },
                             onForceQuit: { viewModel.forceQuit(group: group) },
                             onQuitProcess: { viewModel.quit(process: $0) },
