@@ -9,6 +9,7 @@ struct ProcessesTabView: View {
     @AppStorage("showArchitectureColumn") private var showArchitecture: Bool = false
 
     @State private var hoveredGroupID: String?
+    @FocusState private var isListFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -126,43 +127,77 @@ struct ProcessesTabView: View {
                 description: Text("Unable to enumerate processes.")
             )
         } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(viewModel.appGroups) { group in
-                        AppGroupRow(
-                            group: group,
-                            icon: viewModel.icon(for: group),
-                            useBinaryUnits: viewModel.useBinaryUnits,
-                            showThreads: showThreads,
-                            showPID: showPID,
-                            showProcessCount: showProcessCount,
-                            showArchitecture: showArchitecture,
-                            isExpanded: viewModel.expandedGroupIDs.contains(group.id),
-                            onToggleExpand: {
-                                if viewModel.expandedGroupIDs.contains(group.id) {
-                                    viewModel.expandedGroupIDs.remove(group.id)
-                                } else {
-                                    viewModel.expandedGroupIDs.insert(group.id)
-                                }
-                            },
-                            onQuit: { viewModel.quit(group: group) },
-                            onForceQuit: { viewModel.forceQuit(group: group) },
-                            onQuitProcess: { viewModel.quit(process: $0) },
-                            onForceQuitProcess: { viewModel.forceQuit(process: $0) },
-                            onGetInfo: { viewModel.getInfoGroupID = group.id }
-                        )
-                        .padding(.horizontal, 16)
-                        .background(backgroundFor(group))
-                        .onHover { hovering in
-                            hoveredGroupID = hovering ? group.id : nil
-                        }
-                        .onTapGesture {
-                            viewModel.selectedGroupID = group.id
-                        }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(viewModel.appGroups.enumerated()), id: \.element.id) { index, group in
+                            AppGroupRow(
+                                group: group,
+                                icon: viewModel.icon(for: group),
+                                useBinaryUnits: viewModel.useBinaryUnits,
+                                showThreads: showThreads,
+                                showPID: showPID,
+                                showProcessCount: showProcessCount,
+                                showArchitecture: showArchitecture,
+                                isExpanded: viewModel.expandedGroupIDs.contains(group.id),
+                                onToggleExpand: {
+                                    withAnimation(.easeInOut(duration: 0.15)) {
+                                        if viewModel.expandedGroupIDs.contains(group.id) {
+                                            viewModel.expandedGroupIDs.remove(group.id)
+                                        } else {
+                                            viewModel.expandedGroupIDs.insert(group.id)
+                                        }
+                                    }
+                                },
+                                onQuit: { viewModel.quit(group: group) },
+                                onForceQuit: { viewModel.forceQuit(group: group) },
+                                onQuitProcess: { viewModel.quit(process: $0) },
+                                onForceQuitProcess: { viewModel.forceQuit(process: $0) },
+                                onGetInfo: { viewModel.getInfoGroupID = group.id }
+                            )
+                            .padding(.horizontal, 16)
+                            .background(backgroundFor(group))
+                            .id(group.id)
+                            .onHover { hovering in
+                                hoveredGroupID = hovering ? group.id : nil
+                            }
+                            .onTapGesture(count: 2) {
+                                viewModel.getInfoGroupID = group.id
+                            }
+                            .onTapGesture(count: 1) {
+                                viewModel.selectedGroupID = group.id
+                                viewModel.focusedGroupIndex = index
+                                isListFocused = true
+                            }
 
-                        Divider()
-                            .padding(.leading, 44)
+                            Divider()
+                                .padding(.leading, 44)
+                        }
                     }
+                }
+                .focusable()
+                .focused($isListFocused)
+                .onKeyPress(.upArrow) {
+                    moveFocus(by: -1, proxy: proxy)
+                    return .handled
+                }
+                .onKeyPress(.downArrow) {
+                    moveFocus(by: 1, proxy: proxy)
+                    return .handled
+                }
+                .onKeyPress(.leftArrow) {
+                    toggleExpansion(collapse: true)
+                    return .handled
+                }
+                .onKeyPress(.rightArrow) {
+                    toggleExpansion(collapse: false)
+                    return .handled
+                }
+                .onKeyPress(.return) {
+                    if let id = viewModel.selectedGroupID {
+                        viewModel.getInfoGroupID = id
+                    }
+                    return .handled
                 }
             }
         }
@@ -178,6 +213,30 @@ struct ProcessesTabView: View {
             return Color.primary.opacity(0.04)
         }
         return Color.clear
+    }
+
+    private func moveFocus(by delta: Int, proxy: ScrollViewProxy) {
+        let groups = viewModel.appGroups
+        guard !groups.isEmpty else { return }
+
+        let currentIndex = viewModel.focusedGroupIndex ?? -1
+        let newIndex = max(0, min(groups.count - 1, currentIndex + delta))
+        viewModel.focusedGroupIndex = newIndex
+        viewModel.selectedGroupID = groups[newIndex].id
+        withAnimation {
+            proxy.scrollTo(groups[newIndex].id, anchor: .center)
+        }
+    }
+
+    private func toggleExpansion(collapse: Bool) {
+        guard let id = viewModel.selectedGroupID else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if collapse {
+                viewModel.expandedGroupIDs.remove(id)
+            } else {
+                viewModel.expandedGroupIDs.insert(id)
+            }
+        }
     }
 
     private var sheetBinding: Binding<SheetItem?> {

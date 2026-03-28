@@ -65,4 +65,39 @@ struct ProcessMonitorTests {
             #expect(!entry.name.isEmpty, "Name should not be empty for PID \(entry.id.pid)")
         }
     }
+
+    @Test func systemMetricsIncludesPerCoreData() async {
+        let monitor = ProcessMonitor()
+        _ = await monitor.systemMetrics() // first sample (per-core will be 0)
+        let metrics = await monitor.systemMetrics()
+        #expect(!metrics.perCoreUsage.isEmpty, "Per-core usage should have at least one core")
+        #expect(metrics.coreLayout.totalCores > 0, "Should detect at least one core")
+        #expect(metrics.coreLayout.performanceCores > 0, "Should have at least one performance core")
+    }
+
+    @Test func systemMetricsIncludesProcessCount() async {
+        let monitor = ProcessMonitor()
+        let entries = await monitor.snapshot()
+        await monitor.updateProcessCount(entries.count)
+        let metrics = await monitor.systemMetrics()
+        #expect(metrics.processCount > 0, "Process count should be > 0")
+    }
+
+    @Test func systemMetricsIncludesFreeMemory() async {
+        let monitor = ProcessMonitor()
+        let metrics = await monitor.systemMetrics()
+        // free = total - used - cached, should be non-negative for a healthy system
+        #expect(metrics.freeMemoryBytes <= metrics.totalMemoryBytes, "Free should not exceed total")
+    }
+
+    @Test func perCoreHistoryGrows() async {
+        let monitor = ProcessMonitor()
+        _ = await monitor.systemMetrics()
+        _ = await monitor.systemMetrics()
+        let metrics = await monitor.systemMetrics()
+        #expect(!metrics.perCoreHistory.isEmpty, "Should have per-core history arrays")
+        if let firstCore = metrics.perCoreHistory.first {
+            #expect(firstCore.count == 3, "Each core should have 3 history entries after 3 samples")
+        }
+    }
 }

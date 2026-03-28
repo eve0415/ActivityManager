@@ -50,4 +50,34 @@ struct ProcessListViewModelTests {
         let icon2 = vm.icon(for: group)
         #expect(icon1 === icon2, "Should return same cached NSImage instance")
     }
+
+    @Test @MainActor func sortDirectionReverses() async {
+        let vm = ProcessListViewModel()
+        vm.sortOrder = .name
+        vm.sortAscending = false
+        await vm.refresh()
+        let descNames = vm.appGroups.map(\.displayName)
+
+        vm.sortAscending = true
+        await vm.refresh()
+        let ascNames = vm.appGroups.map(\.displayName)
+
+        if descNames.count > 1 {
+            let expectedAsc = descNames.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            #expect(ascNames == expectedAsc, "Ascending sort should produce alphabetical order")
+        }
+    }
+
+    @Test @MainActor func showSystemProcessesFilterWorks() async {
+        let vm = ProcessListViewModel()
+        vm.showSystemProcesses = true
+        await vm.refresh()
+        let withSystem = vm.appGroups.count
+
+        vm.showSystemProcesses = false
+        await vm.refresh()
+        let withoutSystem = vm.appGroups.count
+
+        #expect(withoutSystem <= withSystem, "Hiding system processes should show same or fewer groups")
+    }
 }
