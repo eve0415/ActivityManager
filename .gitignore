@@ -24,3 +24,6 @@ Pods/
 # Compiled
 *.o
 *.dSYM
+
+# Claude
+.claude/*.local.*
