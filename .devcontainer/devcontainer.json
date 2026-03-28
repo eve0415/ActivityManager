@@ -1,0 +1,40 @@
+{
+    "name": "activitymanager",
+    "image": "swift:6.2",
+    "features": {
+        "ghcr.io/devcontainers/features/common-utils:2": {
+            "installZsh": "false",
+            "username": "vscode",
+            "upgradePackages": "false"
+        },
+        "ghcr.io/devcontainers/features/git:1": {
+            "version": "os-provided",
+            "ppa": "false"
+        },
+        "ghcr.io/devcontainers/features/github-cli:1": {}
+    },
+    "runArgs": [
+        "--cap-add=SYS_PTRACE",
+        "--security-opt",
+        "seccomp=unconfined"
+    ],
+    // Configure tool-specific properties.
+    "customizations": {
+        // Configure properties specific to VS Code.
+        "vscode": {
+            "extensions": [
+                "swiftlang.swift-vscode",
+                "redhat.vscode-yaml",
+                "github.vscode-github-actions",
+                "GitHub.vscode-pull-request-github",
+                "Anthropic.claude-code",
+                "openai.chatgpt",
+                "google.gemini-cli-vscode-ide-companion"
+            ],
+            "settings": {
+                "lldb.library": "/usr/lib/liblldb.so"
+            }
+        }
+    },
+    "remoteUser": "vscode"
+}
