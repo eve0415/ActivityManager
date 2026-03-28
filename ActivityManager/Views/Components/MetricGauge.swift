@@ -8,6 +8,7 @@ struct MetricGauge: View {
     let color: Color
     let detailText: String
     let history: [Double]
+    var isLarge: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -37,18 +38,29 @@ struct MetricGauge: View {
                         )
                         .interpolationMethod(.monotone)
                         .foregroundStyle(color.opacity(0.6))
+
+                        if isLarge {
+                            AreaMark(
+                                x: .value("Time", index),
+                                y: .value("Value", value)
+                            )
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(color.opacity(0.1))
+                        }
                     }
                 }
-                .chartXAxis(.hidden)
-                .chartYAxis(.hidden)
+                .chartXAxis(isLarge ? .automatic : .hidden)
+                .chartYAxis(isLarge ? .automatic : .hidden)
                 .chartYScale(domain: 0...100)
-                .frame(height: 24)
+                .frame(height: isLarge ? 200 : 24)
             }
 
-            Text(detailText)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            if !isLarge {
+                Text(detailText)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
         }
-        .frame(width: 150)
+        .frame(width: isLarge ? nil : 150)
     }
 }
