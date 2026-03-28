@@ -1,7 +1,7 @@
 import Foundation
 
-struct ProcessEntry: Identifiable, Hashable, Sendable {
-    struct Identity: Hashable, Sendable {
+nonisolated struct ProcessEntry: Identifiable, Hashable, Sendable {
+    nonisolated struct Identity: Hashable, Sendable {
         let pid: pid_t
         let startTime: TimeInterval
     }
@@ -33,7 +33,7 @@ struct ProcessEntry: Identifiable, Hashable, Sendable {
     }
 }
 
-func formatBytes(_ bytes: UInt64, binary: Bool) -> String {
+nonisolated func formatBytes(_ bytes: UInt64, binary: Bool) -> String {
     let mb: Double
     let gb: Double
     let mbLabel: String

@@ -1,6 +1,6 @@
 import Foundation
 
-struct AppGroup: Identifiable, Sendable {
+nonisolated struct AppGroup: Identifiable, Sendable {
     let id: String
     let displayName: String
     let bundlePath: String?

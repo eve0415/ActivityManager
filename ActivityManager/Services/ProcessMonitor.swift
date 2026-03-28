@@ -2,12 +2,13 @@ import Foundation
 import Darwin
 
 // MARK: - libproc bridging
+// nonisolated required because SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor
 
-private let PROC_PIDTASKINFO: Int32 = 4
-private let PROC_PIDARCHINFO_FLAVOR: Int32 = 13
-private let PROC_PIDPATHINFO_MAXSIZE: UInt32 = 4096
+nonisolated private let PROC_PIDTASKINFO: Int32 = 4
+nonisolated private let PROC_PIDARCHINFO_FLAVOR: Int32 = 13
+nonisolated private let PROC_PIDPATHINFO_MAXSIZE: UInt32 = 4096
 
-private struct ProcTaskInfo {
+nonisolated private struct ProcTaskInfo {
     var pti_virtual_size: UInt64 = 0
     var pti_resident_size: UInt64 = 0
     var pti_total_user: UInt64 = 0
@@ -28,21 +29,21 @@ private struct ProcTaskInfo {
     var pti_priority: Int32 = 0
 }
 
-private struct ProcArchInfo {
+nonisolated private struct ProcArchInfo {
     var p_cputype: Int32 = 0
     var p_cpusubtype: Int32 = 0
 }
 
 // MARK: - Supporting types
 
-private struct CPUTimeSnapshot: Sendable {
+nonisolated private struct CPUTimeSnapshot: Sendable {
     let totalUser: UInt64
     let totalSystem: UInt64
     let timestamp: UInt64
     var totalTime: UInt64 { totalUser + totalSystem }
 }
 
-private struct BundleInfo: Sendable {
+nonisolated private struct BundleInfo: Sendable {
     let bundleID: String
     let displayName: String
     let bundlePath: String
@@ -375,7 +376,8 @@ actor ProcessMonitor {
             return (0, 0, 0, 0, 0, 0)
         }
 
-        let pageSize = UInt64(vm_page_size)
+        nonisolated(unsafe) let rawPageSize = vm_page_size
+        let pageSize = UInt64(rawPageSize)
         let total = ProcessInfo.processInfo.physicalMemory
         let active = UInt64(stats.active_count) * pageSize
         let wired = UInt64(stats.wire_count) * pageSize

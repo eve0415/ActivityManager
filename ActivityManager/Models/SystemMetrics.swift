@@ -1,6 +1,6 @@
 import Foundation
 
-struct SystemMetrics: Sendable {
+nonisolated struct SystemMetrics: Sendable {
     let totalMemoryBytes: UInt64
     let usedMemoryBytes: UInt64
     let cachedMemoryBytes: UInt64

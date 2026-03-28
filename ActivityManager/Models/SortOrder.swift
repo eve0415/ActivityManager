@@ -1,6 +1,6 @@
 import Foundation
 
-enum SortOrder: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum SortOrder: String, CaseIterable, Identifiable, Sendable {
     case cpu = "CPU"
     case memory = "Memory"
     case name = "Name"
