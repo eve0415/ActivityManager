@@ -376,8 +376,7 @@ actor ProcessMonitor {
             return (0, 0, 0, 0, 0, 0)
         }
 
-        nonisolated(unsafe) let rawPageSize = vm_page_size
-        let pageSize = UInt64(rawPageSize)
+        let pageSize = UInt64(getpagesize())
         let total = ProcessInfo.processInfo.physicalMemory
         let active = UInt64(stats.active_count) * pageSize
         let wired = UInt64(stats.wire_count) * pageSize
