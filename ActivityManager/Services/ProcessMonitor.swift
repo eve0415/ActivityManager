@@ -371,7 +371,7 @@ actor ProcessMonitor {
         var pathBuffer = [CChar](repeating: 0, count: Int(PROC_PIDPATHINFO_MAXSIZE))
         let pathLength = proc_pidpath(pid, &pathBuffer, PROC_PIDPATHINFO_MAXSIZE)
         guard pathLength > 0 else { return nil }
-        let path = String(decoding: pathBuffer.prefix(Int(pathLength)), as: UTF8.self)
+        let path = pathBuffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
         let name = URL(fileURLWithPath: path).lastPathComponent
 
         // Get PPID, start time, UID via sysctl (needed early for composite identity)
@@ -513,7 +513,7 @@ actor ProcessMonitor {
                 var pathBuffer = [CChar](repeating: 0, count: Int(PROC_PIDPATHINFO_MAXSIZE))
                 let pathLength = proc_pidpath(currentPID, &pathBuffer, PROC_PIDPATHINFO_MAXSIZE)
                 if pathLength > 0 {
-                    let parentPath = String(decoding: pathBuffer.prefix(Int(pathLength)), as: UTF8.self)
+                    let parentPath = pathBuffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                     if let info = findBundleInPath(parentPath) {
                         bundleCache[entry.path] = info
                         return info
@@ -1114,7 +1114,7 @@ actor ProcessMonitor {
                 // Get interface name
                 var ifName = [CChar](repeating: 0, count: Int(IFNAMSIZ))
                 if_indextoname(UInt32(msg2.ifm_index), &ifName)
-                let name = String(cString: ifName)
+                let name = ifName.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
 
                 if !name.isEmpty {
                     result[name] = RawNetStats(
@@ -1165,14 +1165,14 @@ actor ProcessMonitor {
                 var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                 if getnameinfo(addr.pointee.ifa_addr, socklen_t(MemoryLayout<sockaddr_in>.size),
                                &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
-                    ipv4Map[name] = String(cString: hostname)
+                    ipv4Map[name] = hostname.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                 }
                 // Subnet mask
                 if let netmask = addr.pointee.ifa_netmask {
                     var maskHost = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                     if getnameinfo(netmask, socklen_t(MemoryLayout<sockaddr_in>.size),
                                    &maskHost, socklen_t(maskHost.count), nil, 0, NI_NUMERICHOST) == 0 {
-                        subnetMap[name] = String(cString: maskHost)
+                        subnetMap[name] = maskHost.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                     }
                 }
             } else if family == UInt8(AF_INET6) {
@@ -1180,7 +1180,7 @@ actor ProcessMonitor {
                 var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                 if getnameinfo(addr.pointee.ifa_addr, socklen_t(MemoryLayout<sockaddr_in6>.size),
                                &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
-                    let ipv6Str = String(cString: hostname)
+                    let ipv6Str = hostname.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                     // Prefer global over link-local
                     if let existing = ipv6Map[name], !existing.hasPrefix("fe80") {
                         // keep existing global
