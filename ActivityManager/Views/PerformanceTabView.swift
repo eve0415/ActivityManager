@@ -3,8 +3,10 @@ import SwiftUI
 struct PerformanceTabView: View {
     @Bindable var viewModel: ProcessListViewModel
 
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             PerformanceSidebarView(
                 selectedMetric: $viewModel.selectedPerformanceMetric,
                 metrics: viewModel.systemMetrics,
@@ -14,6 +16,7 @@ struct PerformanceTabView: View {
         } detail: {
             PerformanceDetailView(viewModel: viewModel)
         }
+        .navigationSplitViewStyle(.balanced)
         .toolbar(removing: .sidebarToggle)
     }
 }

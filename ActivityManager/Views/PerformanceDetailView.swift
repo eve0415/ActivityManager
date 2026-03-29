@@ -60,7 +60,6 @@ struct PerformanceDetailView: View {
                 value: metrics.totalCPUPercent,
                 maxValue: 100,
                 color: .blue,
-                detailText: "",
                 history: metrics.cpuHistory,
                 isLarge: true
             )
@@ -123,7 +122,6 @@ struct PerformanceDetailView: View {
             value: metrics.memoryPressurePercent,
             maxValue: 100,
             color: memoryColor(for: metrics),
-            detailText: "",
             history: metrics.memoryHistory,
             isLarge: true
         )

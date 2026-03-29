@@ -42,11 +42,6 @@ nonisolated func formatThroughput(_ bytesPerSec: Double, binary: Bool) -> String
     return String(format: "%.1f %@", value, units.last!.0)
 }
 
-nonisolated func formatThroughputMetric(_ bytesPerSec: Double?, binary: Bool) -> FormattedMetric {
-    guard let bytesPerSec else { return FormattedMetric(text: "\u{2014}", isAvailable: false) }
-    return FormattedMetric(text: formatThroughput(bytesPerSec, binary: binary), isAvailable: true)
-}
-
 // MARK: - Process Entry
 
 nonisolated struct ProcessEntry: Identifiable, Hashable, Sendable {
@@ -70,10 +65,6 @@ nonisolated struct ProcessEntry: Identifiable, Hashable, Sendable {
     var memoryMB: Double { Double(memoryBytes ?? 0) / 1_048_576 }
 
     var formattedCPU: FormattedMetric { formatCPU(cpuUsage) }
-
-    var formattedMemory: FormattedMetric {
-        formatBytes(memoryBytes, binary: false)
-    }
 
     func formattedMemory(binary: Bool) -> FormattedMetric {
         formatBytes(memoryBytes, binary: binary)

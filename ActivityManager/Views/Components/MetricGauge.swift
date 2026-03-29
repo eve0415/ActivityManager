@@ -6,7 +6,6 @@ struct MetricGauge: View {
     let value: Double
     let maxValue: Double
     let color: Color
-    let detailText: String
     let history: [Double]
     var isLarge: Bool = false
 
@@ -55,11 +54,6 @@ struct MetricGauge: View {
                 .frame(height: isLarge ? 200 : 24)
             }
 
-            if !isLarge {
-                Text(detailText)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
         }
         .frame(width: isLarge ? nil : 150)
     }

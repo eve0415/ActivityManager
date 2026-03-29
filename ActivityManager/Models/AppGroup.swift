@@ -24,10 +24,6 @@ nonisolated struct AppGroup: Identifiable, Sendable {
 
     var formattedCPU: FormattedMetric { formatCPU(totalCPU) }
 
-    var formattedMemory: FormattedMetric {
-        formatBytes(totalMemoryBytes, binary: false)
-    }
-
     func formattedMemory(binary: Bool) -> FormattedMetric {
         formatBytes(totalMemoryBytes, binary: binary)
     }

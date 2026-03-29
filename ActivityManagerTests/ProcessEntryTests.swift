@@ -29,8 +29,8 @@ struct ProcessEntryTests {
 
     @Test func formattedMemoryShowsDashForNil() {
         let entry = makeEntry(memoryBytes: nil)
-        #expect(entry.formattedMemory.text == "\u{2014}")
-        #expect(entry.formattedMemory.isAvailable == false)
+        #expect(entry.formattedMemory(binary: false).text == "\u{2014}")
+        #expect(entry.formattedMemory(binary: false).isAvailable == false)
     }
 
     @Test func formattedMemoryShowsValueWhenAvailable() {
@@ -102,18 +102,6 @@ struct ProcessEntryTests {
     @Test func formatThroughputZero() {
         let result = formatThroughput(0, binary: false)
         #expect(result == "0 B/s")
-    }
-
-    @Test func formatThroughputMetricShowsDashForNil() {
-        let result = formatThroughputMetric(nil, binary: false)
-        #expect(result.text == "\u{2014}")
-        #expect(result.isAvailable == false)
-    }
-
-    @Test func formatThroughputMetricShowsValueWhenAvailable() {
-        let result = formatThroughputMetric(1_000_000, binary: false)
-        #expect(result.isAvailable == true)
-        #expect(result.text == "1.0 MB/s")
     }
 
     // MARK: - Disk Fields
