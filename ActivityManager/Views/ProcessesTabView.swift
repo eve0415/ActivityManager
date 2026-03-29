@@ -134,49 +134,32 @@ struct ProcessesTabView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(viewModel.appGroups.enumerated()), id: \.element.id) { index, group in
-                            AppGroupRow(
-                                group: group,
-                                icon: viewModel.icon(for: group),
-                                useBinaryUnits: viewModel.useBinaryUnits,
-                                showThreads: showThreads,
-                                showPID: showPID,
-                                showProcessCount: showProcessCount,
-                                showArchitecture: showArchitecture,
-                                isExpanded: viewModel.expandedGroupIDs.contains(group.id),
-                                onToggleExpand: {
-                                    withAnimation(.easeInOut(duration: 0.15)) {
-                                        if viewModel.expandedGroupIDs.contains(group.id) {
-                                            viewModel.expandedGroupIDs.remove(group.id)
-                                        } else {
-                                            viewModel.expandedGroupIDs.insert(group.id)
-                                        }
-                                    }
-                                },
-                                onQuit: { viewModel.quit(group: group) },
-                                onForceQuit: { viewModel.forceQuit(group: group) },
-                                onQuitProcess: { viewModel.quit(process: $0) },
-                                onForceQuitProcess: { viewModel.forceQuit(process: $0) },
-                                onGetInfo: { viewModel.getInfoGroupID = group.id }
-                            )
-                            .padding(.horizontal, 16)
-                            .background(backgroundFor(group))
-                            .id(group.id)
-                            .onHover { hovering in
-                                hoveredGroupID = hovering ? group.id : nil
-                            }
-                            .onTapGesture(count: 2) {
-                                viewModel.getInfoGroupID = group.id
-                            }
-                            .onTapGesture(count: 1) {
-                                viewModel.selectedGroupID = group.id
-                                viewModel.focusedGroupIndex = index
-                                isListFocused = true
-                            }
+                        processSection(
+                            category: .app,
+                            groups: viewModel.appSection,
+                            isCollapsed: viewModel.sectionAppsCollapsed,
+                            onToggle: { withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.sectionAppsCollapsed.toggle()
+                            }}
+                        )
 
-                            Divider()
-                                .padding(.leading, 44)
-                        }
+                        processSection(
+                            category: .background,
+                            groups: viewModel.backgroundSection,
+                            isCollapsed: viewModel.sectionBackgroundCollapsed,
+                            onToggle: { withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.sectionBackgroundCollapsed.toggle()
+                            }}
+                        )
+
+                        processSection(
+                            category: .system,
+                            groups: viewModel.systemSection,
+                            isCollapsed: viewModel.sectionSystemCollapsed,
+                            onToggle: { withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.sectionSystemCollapsed.toggle()
+                            }}
+                        )
                     }
                 }
                 .focusable()
@@ -207,7 +190,88 @@ struct ProcessesTabView: View {
         }
     }
 
+    @ViewBuilder
+    private func processSection(
+        category: ProcessCategory,
+        groups: [AppGroup],
+        isCollapsed: Bool,
+        onToggle: @escaping () -> Void
+    ) -> some View {
+        // Hide empty sections during search
+        if !groups.isEmpty || viewModel.searchText.isEmpty {
+            ProcessSectionHeader(
+                category: category,
+                groups: groups,
+                isCollapsed: isCollapsed,
+                useBinaryUnits: viewModel.useBinaryUnits,
+                onToggle: onToggle
+            )
+            Divider()
+
+            if !isCollapsed {
+                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                    AppGroupRow(
+                        group: group,
+                        icon: viewModel.icon(for: group),
+                        useBinaryUnits: viewModel.useBinaryUnits,
+                        showThreads: showThreads,
+                        showPID: showPID,
+                        showProcessCount: showProcessCount,
+                        showArchitecture: showArchitecture,
+                        isExpanded: viewModel.expandedGroupIDs.contains(group.id),
+                        onToggleExpand: {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                if viewModel.expandedGroupIDs.contains(group.id) {
+                                    viewModel.expandedGroupIDs.remove(group.id)
+                                } else {
+                                    viewModel.expandedGroupIDs.insert(group.id)
+                                }
+                            }
+                        },
+                        onQuit: { viewModel.quit(group: group) },
+                        onForceQuit: { viewModel.forceQuit(group: group) },
+                        onQuitProcess: { viewModel.quit(process: $0) },
+                        onForceQuitProcess: { viewModel.forceQuit(process: $0) },
+                        onGetInfo: { viewModel.getInfoGroupID = group.id }
+                    )
+                    .padding(.horizontal, 16)
+                    .background(backgroundFor(group))
+                    .id(group.id)
+                    .onHover { hovering in
+                        hoveredGroupID = hovering ? group.id : nil
+                    }
+                    .onTapGesture(count: 1) {
+                        viewModel.selectedGroupID = group.id
+                        viewModel.focusedGroupIndex = flatIndex(for: group)
+                        isListFocused = true
+                    }
+
+                    Divider()
+                        .padding(.leading, 44)
+                }
+            }
+        }
+    }
+
     // MARK: - Helpers
+
+    private func flatIndex(for group: AppGroup) -> Int {
+        visibleGroups.firstIndex(where: { $0.id == group.id }) ?? 0
+    }
+
+    private var visibleGroups: [AppGroup] {
+        var groups: [AppGroup] = []
+        if !viewModel.sectionAppsCollapsed {
+            groups.append(contentsOf: viewModel.appSection)
+        }
+        if !viewModel.sectionBackgroundCollapsed {
+            groups.append(contentsOf: viewModel.backgroundSection)
+        }
+        if !viewModel.sectionSystemCollapsed {
+            groups.append(contentsOf: viewModel.systemSection)
+        }
+        return groups
+    }
 
     private func backgroundFor(_ group: AppGroup) -> Color {
         if viewModel.selectedGroupID == group.id {
@@ -220,7 +284,7 @@ struct ProcessesTabView: View {
     }
 
     private func moveFocus(by delta: Int, proxy: ScrollViewProxy) {
-        let groups = viewModel.appGroups
+        let groups = visibleGroups
         guard !groups.isEmpty else { return }
 
         let currentIndex = viewModel.focusedGroupIndex ?? -1
