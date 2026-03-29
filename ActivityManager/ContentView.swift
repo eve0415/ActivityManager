@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var viewModel: ProcessListViewModel
+    @State private var isSearchPresented = true
 
     var body: some View {
         ZStack {
@@ -15,8 +16,12 @@ struct ContentView: View {
         }
         .searchable(
             text: $viewModel.searchText,
+            isPresented: $isSearchPresented,
             prompt: "Filter applications\u{2026}"
         )
+        .onChange(of: viewModel.selectedTab) { _, newTab in
+            isSearchPresented = newTab == .processes
+        }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $viewModel.selectedTab) {
