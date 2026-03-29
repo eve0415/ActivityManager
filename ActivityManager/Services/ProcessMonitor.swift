@@ -8,7 +8,7 @@ import SystemConfiguration
 // nonisolated required because SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor
 
 nonisolated private let PROC_PIDTASKINFO: Int32 = 4
-nonisolated private let PROC_PIDARCHINFO_FLAVOR: Int32 = 13
+nonisolated private let PROC_PIDARCHINFO_FLAVOR: Int32 = 19
 nonisolated private let PROC_PIDPATHINFO_MAXSIZE: UInt32 = 4096
 
 nonisolated private struct ProcTaskInfo {
@@ -420,7 +420,7 @@ actor ProcessMonitor {
     }
 
     // Get architecture
-    let architecture = getArchitecture(pid: pid)
+    let architecture = getArchitecture(pid: pid, uid: uid)
 
     // Resolve username
     let userName: String
@@ -465,16 +465,18 @@ actor ProcessMonitor {
     return (ppid, startTime, uid)
   }
 
-  private func getArchitecture(pid: pid_t) -> String {
+  private func getArchitecture(pid: pid_t, uid: uid_t) -> String {
     var archInfo = ProcArchInfo()
     let archSize = Int32(MemoryLayout<ProcArchInfo>.size)
     let result = proc_pidinfo(pid, PROC_PIDARCHINFO_FLAVOR, 0, &archInfo, archSize)
-    guard result == archSize else { return "unknown" }
+    guard result == archSize else {
+      return (pid == 0 || uid == 0) ? "System" : "\u{2014}"
+    }
 
     switch archInfo.p_cputype {
-    case 0x0100_000C: return "arm64"
-    case 0x0100_0007: return "x86_64"
-    default: return "unknown"
+    case 0x0100_000C: return "Apple"
+    case 0x0100_0007: return "Intel"
+    default: return "\u{2014}"
     }
   }
 

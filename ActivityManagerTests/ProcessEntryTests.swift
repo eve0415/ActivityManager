@@ -139,7 +139,7 @@ struct ProcessEntryTests {
       cpuUsage: cpu,
       memoryBytes: memoryBytes,
       threadCount: 1,
-      architecture: "arm64",
+      architecture: "Apple",
       userName: "root",
       diskBytesRead: diskBytesRead,
       diskBytesWritten: diskBytesWritten
