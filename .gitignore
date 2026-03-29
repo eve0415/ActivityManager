@@ -27,3 +27,4 @@ Pods/
 
 # Claude
 .claude/*.local.*
+docs/superpowers/
