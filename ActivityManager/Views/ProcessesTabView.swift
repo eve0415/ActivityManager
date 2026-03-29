@@ -209,7 +209,7 @@ struct ProcessesTabView: View {
             Divider()
 
             if !isCollapsed {
-                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                ForEach(groups) { group in
                     AppGroupRow(
                         group: group,
                         icon: viewModel.icon(for: group),

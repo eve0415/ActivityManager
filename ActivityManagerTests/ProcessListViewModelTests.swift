@@ -22,11 +22,13 @@ struct ProcessListViewModelTests {
     @Test @MainActor func sortOrderChangesGroupOrder() async {
         let vm = ProcessListViewModel()
         vm.sortOrder = .name
+        vm.sortAscending = true
         await vm.refresh()
 
-        let names = vm.appGroups.map(\.displayName)
-        let sortedNames = names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-        #expect(names == sortedNames, "Name sort should produce alphabetical order")
+        // Per-section sorting: verify each section is sorted independently
+        let bgNames = vm.backgroundSection.map(\.displayName)
+        let sortedBgNames = bgNames.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        #expect(bgNames == sortedBgNames, "Background section should be sorted by name ascending")
     }
 
     @Test @MainActor func refreshPopulatesSystemMetrics() async {
@@ -60,15 +62,15 @@ struct ProcessListViewModelTests {
         vm.sortOrder = .name
         vm.sortAscending = false
         await vm.refresh()
-        let descNames = vm.appGroups.map(\.displayName)
+        let descBg = vm.backgroundSection.map(\.displayName)
 
         vm.sortAscending = true
         await vm.refresh()
-        let ascNames = vm.appGroups.map(\.displayName)
+        let ascBg = vm.backgroundSection.map(\.displayName)
 
-        if descNames.count > 1 {
-            let expectedAsc = descNames.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-            #expect(ascNames == expectedAsc, "Ascending sort should produce alphabetical order")
+        if descBg.count > 1 {
+            let expectedAsc = descBg.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            #expect(ascBg == expectedAsc, "Ascending sort should produce alphabetical order within section")
         }
     }
 

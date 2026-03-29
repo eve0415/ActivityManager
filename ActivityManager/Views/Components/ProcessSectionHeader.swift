@@ -15,8 +15,8 @@ struct ProcessSectionHeader: View {
         groups.reduce(UInt64(0)) { $0 + $1.totalMemoryBytes }
     }
 
-    private var processCount: Int {
-        groups.reduce(0) { $0 + $1.processCount }
+    private var groupCount: Int {
+        groups.count
     }
 
     var body: some View {
@@ -31,7 +31,7 @@ struct ProcessSectionHeader: View {
                     .font(.callout)
                     .fontWeight(.semibold)
 
-                Text("(\(processCount))")
+                Text("(\(groupCount))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
