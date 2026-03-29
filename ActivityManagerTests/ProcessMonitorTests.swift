@@ -36,8 +36,20 @@ struct ProcessMonitorTests {
     @Test func groupingProducesGroups() async {
         let monitor = ProcessMonitor()
         let entries = await monitor.snapshot()
-        let groups = await monitor.groupedByApp(entries)
+        let groups = await monitor.groupedByApp(entries, dockAppPIDs: [], currentUserName: NSUserName())
         #expect(!groups.isEmpty, "Should produce at least one group")
+    }
+
+    @Test func groupsHaveCategories() async {
+        let monitor = ProcessMonitor()
+        let entries = await monitor.snapshot()
+        let groups = await monitor.groupedByApp(entries, dockAppPIDs: [], currentUserName: NSUserName())
+        let categories = Set(groups.map(\.category))
+        #expect(!categories.contains(.app), "With empty dockAppPIDs, nothing should be classified as .app")
+        let hasBackground = groups.contains { $0.category == .background }
+        let hasSystem = groups.contains { $0.category == .system }
+        #expect(hasBackground, "Should have background processes for current user")
+        #expect(hasSystem, "Should have system processes owned by root or other accounts")
     }
 
     @Test func systemMetricsReturnsValidMemory() async {

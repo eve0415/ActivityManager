@@ -91,7 +91,7 @@ actor ProcessMonitor {
         return entries
     }
 
-    func groupedByApp(_ entries: [ProcessEntry]) -> [AppGroup] {
+    func groupedByApp(_ entries: [ProcessEntry], dockAppPIDs: Set<pid_t> = [], currentUserName: String = "") -> [AppGroup] {
         var groups: [String: (info: BundleInfo?, processes: [ProcessEntry])] = [:]
 
         for entry in entries {
@@ -110,17 +110,47 @@ actor ProcessMonitor {
             let totalCPU = sortedProcesses.reduce(0.0) { $0 + $1.cpuUsage }
             let totalMemory = sortedProcesses.reduce(UInt64(0)) { $0 + $1.memoryBytes }
             let totalThreads = sortedProcesses.reduce(Int32(0)) { $0 + $1.threadCount }
+            let category = classifyGroup(
+                bundlePath: value.info?.bundlePath,
+                processes: sortedProcesses,
+                dockAppPIDs: dockAppPIDs,
+                currentUserName: currentUserName
+            )
             return AppGroup(
                 id: key,
                 displayName: value.info?.displayName ?? URL(fileURLWithPath: key).lastPathComponent,
                 bundlePath: value.info?.bundlePath,
-                category: .system,
+                category: category,
                 processes: sortedProcesses,
                 totalCPU: totalCPU,
                 totalMemoryBytes: totalMemory,
                 totalThreads: totalThreads
             )
         }
+    }
+
+    private func classifyGroup(
+        bundlePath: String?,
+        processes: [ProcessEntry],
+        dockAppPIDs: Set<pid_t>,
+        currentUserName: String
+    ) -> ProcessCategory {
+        // App: has bundle AND at least one process is a Dock app
+        if bundlePath != nil {
+            let hasDockProcess = processes.contains { dockAppPIDs.contains($0.id.pid) }
+            if hasDockProcess {
+                return .app
+            }
+        }
+
+        // Background: owned by current user but not a Dock app
+        let isCurrentUser = processes.contains { $0.userName == currentUserName }
+        if isCurrentUser {
+            return .background
+        }
+
+        // System: everything else
+        return .system
     }
 
     func systemMetrics() -> SystemMetrics {
