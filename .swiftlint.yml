@@ -1,0 +1,21 @@
+included:
+  - ActivityManager
+  - ActivityManagerTests
+
+excluded:
+  - ActivityManager.xcodeproj
+  - .build
+
+disabled_rules:
+  - trailing_whitespace
+  - line_length
+
+opt_in_rules:
+  - empty_count
+  - closure_spacing
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - overridden_super_call
+  - private_outlet
+  - redundant_nil_coalescing
+  - sorted_imports
