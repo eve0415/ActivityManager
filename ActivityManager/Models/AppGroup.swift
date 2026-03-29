@@ -4,22 +4,16 @@ nonisolated struct AppGroup: Identifiable, Sendable {
     let id: String
     let displayName: String
     let bundlePath: String?
+    let category: ProcessCategory
     var processes: [ProcessEntry]
 
-    var totalCPU: Double {
-        processes.reduce(0) { $0 + $1.cpuUsage }
-    }
-
-    var totalMemoryBytes: UInt64 {
-        processes.reduce(0) { $0 + $1.memoryBytes }
-    }
+    // Pre-computed aggregates (calculated at construction time)
+    let totalCPU: Double
+    let totalMemoryBytes: UInt64
+    let totalThreads: Int32
 
     var totalMemoryMB: Double {
         Double(totalMemoryBytes) / 1_048_576
-    }
-
-    var totalThreads: Int32 {
-        processes.reduce(0) { $0 + $1.threadCount }
     }
 
     var processCount: Int {

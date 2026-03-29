@@ -107,11 +107,18 @@ actor ProcessMonitor {
 
         return groups.map { key, value in
             let sortedProcesses = value.processes.sorted { $0.cpuUsage > $1.cpuUsage }
+            let totalCPU = sortedProcesses.reduce(0.0) { $0 + $1.cpuUsage }
+            let totalMemory = sortedProcesses.reduce(UInt64(0)) { $0 + $1.memoryBytes }
+            let totalThreads = sortedProcesses.reduce(Int32(0)) { $0 + $1.threadCount }
             return AppGroup(
                 id: key,
                 displayName: value.info?.displayName ?? URL(fileURLWithPath: key).lastPathComponent,
                 bundlePath: value.info?.bundlePath,
-                processes: sortedProcesses
+                category: .system,
+                processes: sortedProcesses,
+                totalCPU: totalCPU,
+                totalMemoryBytes: totalMemory,
+                totalThreads: totalThreads
             )
         }
     }

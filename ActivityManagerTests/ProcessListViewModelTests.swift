@@ -43,7 +43,11 @@ struct ProcessListViewModelTests {
             id: "com.test",
             displayName: "Test",
             bundlePath: nil,
-            processes: []
+            category: .system,
+            processes: [],
+            totalCPU: 0,
+            totalMemoryBytes: 0,
+            totalThreads: 0
         )
 
         let icon1 = vm.icon(for: group)

@@ -28,10 +28,21 @@ struct AppGroupTests {
         #expect(group.formattedCPU == "\u{2014}")
     }
 
+    @Test func categoryIsPreserved() {
+        let group = makeGroup(cpuValues: [1.0], category: .system)
+        #expect(group.category == .system)
+    }
+
+    @Test func defaultCategoryIsApp() {
+        let group = makeGroup(cpuValues: [1.0])
+        #expect(group.category == .app)
+    }
+
     private func makeGroup(
         cpuValues: [Double] = [0],
         memoryValues: [UInt64]? = nil,
-        threadValues: [Int32]? = nil
+        threadValues: [Int32]? = nil,
+        category: ProcessCategory = .app
     ) -> AppGroup {
         let processes = cpuValues.enumerated().map { index, cpu in
             ProcessEntry(
@@ -46,11 +57,18 @@ struct AppGroupTests {
                 userName: "root"
             )
         }
+        let totalCPU = processes.reduce(0.0) { $0 + $1.cpuUsage }
+        let totalMemory = processes.reduce(UInt64(0)) { $0 + $1.memoryBytes }
+        let totalThreads = processes.reduce(Int32(0)) { $0 + $1.threadCount }
         return AppGroup(
             id: "com.test.app",
             displayName: "Test App",
             bundlePath: "/Applications/Test.app",
-            processes: processes
+            category: category,
+            processes: processes,
+            totalCPU: totalCPU,
+            totalMemoryBytes: totalMemory,
+            totalThreads: totalThreads
         )
     }
 }
