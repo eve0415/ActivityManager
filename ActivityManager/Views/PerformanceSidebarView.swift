@@ -14,7 +14,8 @@ struct PerformanceSidebarView: View {
                     color: .blue,
                     history: metrics?.cpuHistory,
                     currentValue: metrics?.totalCPUPercent,
-                    enabled: true
+                    valueFormatter: { String(format: "%.0f%%", $0) },
+                    fixedScale: true
                 )
 
                 sidebarItem(
@@ -23,11 +24,33 @@ struct PerformanceSidebarView: View {
                     color: .green,
                     history: metrics?.memoryHistory,
                     currentValue: metrics?.memoryPressurePercent,
-                    enabled: true
+                    valueFormatter: { String(format: "%.0f%%", $0) },
+                    fixedScale: true
                 )
 
-                disabledItem(label: "Disk")
-                disabledItem(label: "Network")
+                sidebarItem(
+                    metric: .disk,
+                    label: "Disk",
+                    color: .orange,
+                    history: metrics.map { $0.diskReadHistory.enumerated().map { i, r in
+                        r + ($0.diskWriteHistory.indices.contains(i) ? $0.diskWriteHistory[i] : 0)
+                    }},
+                    currentValue: metrics?.totalDiskBytesPerSec,
+                    valueFormatter: { formatThroughput($0, binary: false) },
+                    fixedScale: false
+                )
+
+                sidebarItem(
+                    metric: .network,
+                    label: "Network",
+                    color: .purple,
+                    history: metrics.map { $0.netInHistory.enumerated().map { i, r in
+                        r + ($0.netOutHistory.indices.contains(i) ? $0.netOutHistory[i] : 0)
+                    }},
+                    currentValue: metrics?.totalNetBytesPerSec,
+                    valueFormatter: { formatThroughput($0, binary: false) },
+                    fixedScale: false
+                )
             }
             .padding(.vertical, 8)
         }
@@ -40,7 +63,8 @@ struct PerformanceSidebarView: View {
         color: Color,
         history: [Double]?,
         currentValue: Double?,
-        enabled: Bool
+        valueFormatter: @escaping (Double) -> String,
+        fixedScale: Bool
     ) -> some View {
         let isSelected = selectedMetric == metric
 
@@ -48,15 +72,15 @@ struct PerformanceSidebarView: View {
             selectedMetric = metric
         } label: {
             VStack(spacing: 4) {
-                miniSparkline(history: history, color: color)
+                miniSparkline(history: history, color: color, fixedScale: fixedScale)
                     .frame(height: 30)
 
                 if let currentValue {
-                    Text(String(format: "%.0f%%", currentValue))
+                    Text(valueFormatter(currentValue))
                         .font(.headline)
                         .monospacedDigit()
                 } else {
-                    Text("--%")
+                    Text("--")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                 }
@@ -78,7 +102,7 @@ struct PerformanceSidebarView: View {
     }
 
     @ViewBuilder
-    private func miniSparkline(history: [Double]?, color: Color) -> some View {
+    private func miniSparkline(history: [Double]?, color: Color, fixedScale: Bool) -> some View {
         if let history, !history.isEmpty {
             let recentPoints = Array(history.suffix(30))
             Chart {
@@ -93,25 +117,11 @@ struct PerformanceSidebarView: View {
             }
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
-            .chartYScale(domain: 0...100)
+            .chartYScale(domain: fixedScale ? 0...100 : 0...(max((recentPoints.max() ?? 0) * 1.2, 1)))
         } else {
             Rectangle()
                 .fill(.quaternary)
                 .cornerRadius(4)
         }
-    }
-
-    private func disabledItem(label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-            Text("Coming soon")
-                .font(.caption2)
-                .foregroundStyle(.quaternary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 6)
     }
 }

@@ -12,6 +12,18 @@ struct PerformanceDetailView: View {
                         cpuDetail(metrics: metrics)
                     case .memory:
                         memoryDetail(metrics: metrics)
+                    case .disk:
+                        DiskDetailView(
+                            metrics: metrics,
+                            selectedDiskIDs: $viewModel.selectedDiskIDs,
+                            binary: viewModel.useBinaryUnits
+                        )
+                    case .network:
+                        NetworkDetailView(
+                            metrics: metrics,
+                            selectedInterfaceIDs: $viewModel.selectedInterfaceIDs,
+                            binary: viewModel.useBinaryUnits
+                        )
                     }
                 }
                 .padding()
