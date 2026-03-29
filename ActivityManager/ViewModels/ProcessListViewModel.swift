@@ -52,6 +52,7 @@ final class ProcessListViewModel {
     private let monitor: ProcessMonitor
     private var refreshTask: Task<Void, Never>?
     private var iconCache: [String: NSImage] = [:]
+    private var iconLoadingTasks: Set<String> = []
 
     // Per-section damping state
     private var dampingState: [ProcessCategory: (lastValues: [String: (cpu: Double, memory: UInt64)], lastOrder: [String])] = [:]
@@ -242,15 +243,34 @@ final class ProcessListViewModel {
     func icon(for group: AppGroup) -> NSImage {
         if let cached = iconCache[group.id] { return cached }
 
-        guard let bundlePath = group.bundlePath else {
-            let fallback = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "System Process")!
-            iconCache[group.id] = fallback
-            return fallback
+        // Return placeholder immediately
+        let placeholder: NSImage
+        if group.bundlePath == nil {
+            placeholder = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "System Process")!
+        } else {
+            placeholder = NSImage(systemSymbolName: "app.dashed", accessibilityDescription: "Application")!
         }
 
-        let icon = NSWorkspace.shared.icon(forFile: bundlePath)
-        iconCache[group.id] = icon
-        return icon
+        // Skip if already loading
+        guard !iconLoadingTasks.contains(group.id) else { return placeholder }
+
+        guard let bundlePath = group.bundlePath else {
+            iconCache[group.id] = placeholder
+            return placeholder
+        }
+
+        // Load icon asynchronously
+        iconLoadingTasks.insert(group.id)
+        let groupID = group.id
+        Task {
+            let icon = await Task.detached(priority: .utility) {
+                NSWorkspace.shared.icon(forFile: bundlePath)
+            }.value
+            self.iconCache[groupID] = icon
+            self.iconLoadingTasks.remove(groupID)
+        }
+
+        return placeholder
     }
 
     // MARK: - Selection Helpers
