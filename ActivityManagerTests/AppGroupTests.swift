@@ -9,12 +9,12 @@ struct AppGroupTests {
     }
 
     @Test func totalMemoryAggregatesAllProcesses() {
-        let group = makeGroup(memoryValues: [100_000, 200_000, 300_000])
+        let group = makeGroup(cpuValues: [0, 0, 0], memoryValues: [100_000, 200_000, 300_000])
         #expect(group.totalMemoryBytes == 600_000)
     }
 
     @Test func totalThreadsAggregatesAllProcesses() {
-        let group = makeGroup(threadValues: [5, 10, 3])
+        let group = makeGroup(cpuValues: [0, 0, 0], threadValues: [5, 10, 3])
         #expect(group.totalThreads == 18)
     }
 
@@ -23,9 +23,22 @@ struct AppGroupTests {
         #expect(group.processCount == 2)
     }
 
-    @Test func formattedCPUShowsDashWhenAllZero() {
+    @Test func formattedCPUShowsDashWhenAllNil() {
+        let group = makeGroup(cpuValues: [nil, nil])
+        #expect(group.formattedCPU.text == "\u{2014}")
+        #expect(group.formattedCPU.isAvailable == false)
+    }
+
+    @Test func formattedCPUShowsZeroWhenAllIdle() {
         let group = makeGroup(cpuValues: [0.0, 0.0])
-        #expect(group.formattedCPU == "\u{2014}")
+        #expect(group.formattedCPU.text == "0.0%")
+        #expect(group.formattedCPU.isAvailable == true)
+    }
+
+    @Test func mixedNilAndMeasuredAggregatesCorrectly() {
+        let group = makeGroup(cpuValues: [10.0, nil, 5.0])
+        #expect(group.totalCPU == 15.0)
+        #expect(group.formattedCPU.isAvailable == true)
     }
 
     @Test func categoryIsPreserved() {
@@ -39,9 +52,9 @@ struct AppGroupTests {
     }
 
     private func makeGroup(
-        cpuValues: [Double] = [0],
-        memoryValues: [UInt64]? = nil,
-        threadValues: [Int32]? = nil,
+        cpuValues: [Double?] = [0],
+        memoryValues: [UInt64?]? = nil,
+        threadValues: [Int32?]? = nil,
         category: ProcessCategory = .app
     ) -> AppGroup {
         let processes = cpuValues.enumerated().map { index, cpu in
@@ -54,12 +67,21 @@ struct AppGroupTests {
                 memoryBytes: memoryValues?[index] ?? 0,
                 threadCount: threadValues?[index] ?? 1,
                 architecture: "arm64",
-                userName: "root"
+                userName: "root",
+                diskBytesRead: nil,
+                diskBytesWritten: nil
             )
         }
-        let totalCPU = processes.reduce(0.0) { $0 + $1.cpuUsage }
-        let totalMemory = processes.reduce(UInt64(0)) { $0 + $1.memoryBytes }
-        let totalThreads = processes.reduce(Int32(0)) { $0 + $1.threadCount }
+        let measuredCPUs = processes.compactMap(\.cpuUsage)
+        let totalCPU: Double? = measuredCPUs.isEmpty ? nil : measuredCPUs.reduce(0.0, +)
+        let measuredMemory = processes.compactMap(\.memoryBytes)
+        let totalMemory: UInt64? = measuredMemory.isEmpty ? nil : measuredMemory.reduce(0, +)
+        let measuredThreads = processes.compactMap(\.threadCount)
+        let totalThreads: Int32? = measuredThreads.isEmpty ? nil : measuredThreads.reduce(0, +)
+        let measuredDiskRead = processes.compactMap(\.diskBytesRead)
+        let totalDiskRead: UInt64? = measuredDiskRead.isEmpty ? nil : measuredDiskRead.reduce(0, +)
+        let measuredDiskWrite = processes.compactMap(\.diskBytesWritten)
+        let totalDiskWrite: UInt64? = measuredDiskWrite.isEmpty ? nil : measuredDiskWrite.reduce(0, +)
         return AppGroup(
             id: "com.test.app",
             displayName: "Test App",
@@ -68,7 +90,9 @@ struct AppGroupTests {
             processes: processes,
             totalCPU: totalCPU,
             totalMemoryBytes: totalMemory,
-            totalThreads: totalThreads
+            totalThreads: totalThreads,
+            totalDiskBytesRead: totalDiskRead,
+            totalDiskBytesWritten: totalDiskWrite
         )
     }
 }

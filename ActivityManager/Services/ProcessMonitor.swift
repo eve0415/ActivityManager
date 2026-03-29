@@ -1,5 +1,7 @@
 import Foundation
 import Darwin
+import IOKit
+import SystemConfiguration
 
 // MARK: - libproc bridging
 // nonisolated required because SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor
@@ -49,6 +51,22 @@ nonisolated private struct BundleInfo: Sendable {
     let bundlePath: String
 }
 
+nonisolated private struct DiskSnapshot: Sendable {
+    let bytesRead: UInt64
+    let bytesWritten: UInt64
+    let opsRead: UInt64
+    let opsWrite: UInt64
+    let latencyRead: UInt64
+    let latencyWrite: UInt64
+}
+
+nonisolated private struct NetSnapshot: Sendable {
+    let bytesIn: UInt64
+    let bytesOut: UInt64
+    let packetsIn: UInt64
+    let packetsOut: UInt64
+}
+
 // MARK: - ProcessMonitor Actor
 
 actor ProcessMonitor {
@@ -62,6 +80,19 @@ actor ProcessMonitor {
     private let timebaseNanos: Double
     private var cachedCoreLayout: CoreLayout?
     private var lastProcessCount: Int = 0
+
+    // Disk I/O state
+    private var previousDiskStats: [String: DiskSnapshot] = [:]
+    private var diskReadHistory: [Double] = []
+    private var diskWriteHistory: [Double] = []
+    private var perDiskReadHistory: [String: [Double]] = [:]
+    private var perDiskWriteHistory: [String: [Double]] = [:]
+
+    // Network state
+    private var previousNetStats: [String: NetSnapshot] = [:]
+    private var netInHistory: [Double] = []
+    private var netOutHistory: [Double] = []
+    private var cachedFriendlyNames: [String: String]?
 
     private let maxHistoryCount = 150
 
@@ -106,10 +137,17 @@ actor ProcessMonitor {
         }
 
         return groups.map { key, value in
-            let sortedProcesses = value.processes.sorted { $0.cpuUsage > $1.cpuUsage }
-            let totalCPU = sortedProcesses.reduce(0.0) { $0 + $1.cpuUsage }
-            let totalMemory = sortedProcesses.reduce(UInt64(0)) { $0 + $1.memoryBytes }
-            let totalThreads = sortedProcesses.reduce(Int32(0)) { $0 + $1.threadCount }
+            let sortedProcesses = value.processes.sorted { ($0.cpuUsage ?? 0) > ($1.cpuUsage ?? 0) }
+            let measuredCPUs = sortedProcesses.compactMap(\.cpuUsage)
+            let totalCPU: Double? = measuredCPUs.isEmpty ? nil : measuredCPUs.reduce(0.0, +)
+            let measuredMemory = sortedProcesses.compactMap(\.memoryBytes)
+            let totalMemory: UInt64? = measuredMemory.isEmpty ? nil : measuredMemory.reduce(0, +)
+            let measuredThreads = sortedProcesses.compactMap(\.threadCount)
+            let totalThreads: Int32? = measuredThreads.isEmpty ? nil : measuredThreads.reduce(0, +)
+            let measuredDiskRead = sortedProcesses.compactMap(\.diskBytesRead)
+            let totalDiskRead: UInt64? = measuredDiskRead.isEmpty ? nil : measuredDiskRead.reduce(0, +)
+            let measuredDiskWrite = sortedProcesses.compactMap(\.diskBytesWritten)
+            let totalDiskWrite: UInt64? = measuredDiskWrite.isEmpty ? nil : measuredDiskWrite.reduce(0, +)
             let category = classifyGroup(
                 bundlePath: value.info?.bundlePath,
                 processes: sortedProcesses,
@@ -124,7 +162,9 @@ actor ProcessMonitor {
                 processes: sortedProcesses,
                 totalCPU: totalCPU,
                 totalMemoryBytes: totalMemory,
-                totalThreads: totalThreads
+                totalThreads: totalThreads,
+                totalDiskBytesRead: totalDiskRead,
+                totalDiskBytesWritten: totalDiskWrite
             )
         }
     }
@@ -157,13 +197,18 @@ actor ProcessMonitor {
         let memoryMetrics = getMemoryMetrics()
         let cpuMetrics = getCPUMetrics()
         let layout = queryCoreLayout(processorCount: cpuMetrics.perCore.count)
+        let diskIO = getDiskIOMetrics()
+        let volumeInfo = getVolumeInfo()
+        let networkMetrics = getNetworkMetrics()
 
+        // CPU history
         let totalCPU = cpuMetrics.user + cpuMetrics.system
         cpuHistory.append(totalCPU)
         if cpuHistory.count > maxHistoryCount {
             cpuHistory.removeFirst(cpuHistory.count - maxHistoryCount)
         }
 
+        // Memory history
         let memPressure: Double
         if memoryMetrics.total > 0 {
             memPressure = Double(memoryMetrics.used) / Double(memoryMetrics.total) * 100
@@ -187,7 +232,59 @@ actor ProcessMonitor {
             }
         }
 
+        // Disk I/O history
+        diskReadHistory.append(diskIO.aggregateReadBytesPerSec)
+        if diskReadHistory.count > maxHistoryCount {
+            diskReadHistory.removeFirst(diskReadHistory.count - maxHistoryCount)
+        }
+        diskWriteHistory.append(diskIO.aggregateWriteBytesPerSec)
+        if diskWriteHistory.count > maxHistoryCount {
+            diskWriteHistory.removeFirst(diskWriteHistory.count - maxHistoryCount)
+        }
+
+        // Per-disk history
+        for disk in diskIO.perDisk {
+            if perDiskReadHistory[disk.id] == nil { perDiskReadHistory[disk.id] = [] }
+            if perDiskWriteHistory[disk.id] == nil { perDiskWriteHistory[disk.id] = [] }
+            perDiskReadHistory[disk.id]!.append(disk.readBytesPerSec)
+            if perDiskReadHistory[disk.id]!.count > maxHistoryCount {
+                perDiskReadHistory[disk.id]!.removeFirst(perDiskReadHistory[disk.id]!.count - maxHistoryCount)
+            }
+            perDiskWriteHistory[disk.id]!.append(disk.writeBytesPerSec)
+            if perDiskWriteHistory[disk.id]!.count > maxHistoryCount {
+                perDiskWriteHistory[disk.id]!.removeFirst(perDiskWriteHistory[disk.id]!.count - maxHistoryCount)
+            }
+        }
+
+        // Network history
+        netInHistory.append(networkMetrics.aggregateInBytesPerSec)
+        if netInHistory.count > maxHistoryCount {
+            netInHistory.removeFirst(netInHistory.count - maxHistoryCount)
+        }
+        netOutHistory.append(networkMetrics.aggregateOutBytesPerSec)
+        if netOutHistory.count > maxHistoryCount {
+            netOutHistory.removeFirst(netOutHistory.count - maxHistoryCount)
+        }
+
         let free = memoryMetrics.total - memoryMetrics.used - memoryMetrics.cached
+
+        // Build per-disk stats with history
+        let perDiskStats = diskIO.perDisk.map { disk in
+            DiskIOStats(
+                id: disk.id,
+                name: disk.name,
+                readBytesPerSec: disk.readBytesPerSec,
+                writeBytesPerSec: disk.writeBytesPerSec,
+                readOpsPerSec: disk.readOpsPerSec,
+                writeOpsPerSec: disk.writeOpsPerSec,
+                readLatencyMs: disk.readLatencyMs,
+                writeLatencyMs: disk.writeLatencyMs,
+                totalBytesRead: disk.totalBytesRead,
+                totalBytesWritten: disk.totalBytesWritten,
+                readHistory: perDiskReadHistory[disk.id] ?? [],
+                writeHistory: perDiskWriteHistory[disk.id] ?? []
+            )
+        }
 
         return SystemMetrics(
             totalMemoryBytes: memoryMetrics.total,
@@ -206,7 +303,30 @@ actor ProcessMonitor {
             perCoreUsage: cpuMetrics.perCore,
             perCoreHistory: perCoreHistory,
             coreLayout: layout,
-            processCount: lastProcessCount
+            processCount: lastProcessCount,
+            diskReadBytesPerSec: diskIO.aggregateReadBytesPerSec,
+            diskWriteBytesPerSec: diskIO.aggregateWriteBytesPerSec,
+            diskReadHistory: diskReadHistory,
+            diskWriteHistory: diskWriteHistory,
+            diskReadOpsPerSec: diskIO.aggregateReadOpsPerSec,
+            diskWriteOpsPerSec: diskIO.aggregateWriteOpsPerSec,
+            diskReadLatencyMs: diskIO.aggregateReadLatencyMs,
+            diskWriteLatencyMs: diskIO.aggregateWriteLatencyMs,
+            diskTotalBytesRead: diskIO.aggregateTotalBytesRead,
+            diskTotalBytesWritten: diskIO.aggregateTotalBytesWritten,
+            perDiskIO: perDiskStats,
+            volumes: volumeInfo,
+            netInBytesPerSec: networkMetrics.aggregateInBytesPerSec,
+            netOutBytesPerSec: networkMetrics.aggregateOutBytesPerSec,
+            netInHistory: netInHistory,
+            netOutHistory: netOutHistory,
+            netPacketsInPerSec: networkMetrics.aggregatePacketsInPerSec,
+            netPacketsOutPerSec: networkMetrics.aggregatePacketsOutPerSec,
+            netTotalBytesIn: networkMetrics.aggregateTotalBytesIn,
+            netTotalBytesOut: networkMetrics.aggregateTotalBytesOut,
+            netErrorsIn: networkMetrics.aggregateErrorsIn,
+            netErrorsOut: networkMetrics.aggregateErrorsOut,
+            networkInterfaces: networkMetrics.interfaces
         )
     }
 
@@ -248,7 +368,12 @@ actor ProcessMonitor {
         let hasTaskInfo = taskResult == taskInfoSize
 
         // Calculate CPU using composite identity key (handles PID reuse)
-        let cpuUsage: Double
+        // nil = no data (first sample, syscall failure, clock anomaly)
+        // 0.0 = genuinely idle
+        let cpuUsage: Double?
+        let memoryBytes: UInt64?
+        let threadCount: Int32?
+
         if hasTaskInfo {
             let currentSnapshot = CPUTimeSnapshot(
                 totalUser: taskInfo.pti_total_user,
@@ -259,18 +384,18 @@ actor ProcessMonitor {
             if let previous = previousSnapshots[identity] {
                 let cpuDelta = currentSnapshot.totalTime - previous.totalTime
                 let wallDelta = Double(timestamp - previous.timestamp) * timebaseNanos
-                if wallDelta > 0 {
-                    cpuUsage = (Double(cpuDelta) / wallDelta) * 100.0
-                } else {
-                    cpuUsage = 0
-                }
+                cpuUsage = wallDelta > 0 ? (Double(cpuDelta) / wallDelta) * 100.0 : nil
             } else {
-                cpuUsage = 0
+                cpuUsage = nil  // first sample: no delta available
             }
 
             previousSnapshots[identity] = currentSnapshot
+            memoryBytes = taskInfo.pti_resident_size
+            threadCount = taskInfo.pti_threadnum
         } else {
-            cpuUsage = 0
+            cpuUsage = nil      // syscall failed
+            memoryBytes = nil
+            threadCount = nil
         }
 
         // Get architecture
@@ -284,16 +409,21 @@ actor ProcessMonitor {
             userName = "\(uid)"
         }
 
+        // Get per-process disk I/O via proc_pid_rusage
+        let (diskBytesRead, diskBytesWritten) = getProcessDiskIO(pid: pid)
+
         return ProcessEntry(
             id: identity,
             parentID: parentID,
             name: name,
             path: path,
             cpuUsage: cpuUsage,
-            memoryBytes: hasTaskInfo ? taskInfo.pti_resident_size : 0,
-            threadCount: hasTaskInfo ? taskInfo.pti_threadnum : 0,
+            memoryBytes: memoryBytes,
+            threadCount: threadCount,
             architecture: architecture,
-            userName: userName
+            userName: userName,
+            diskBytesRead: diskBytesRead,
+            diskBytesWritten: diskBytesWritten
         )
     }
 
@@ -325,6 +455,17 @@ actor ProcessMonitor {
         case 0x01000007: return "x86_64"
         default: return "unknown"
         }
+    }
+
+    private func getProcessDiskIO(pid: pid_t) -> (read: UInt64?, written: UInt64?) {
+        var rusage = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &rusage) { ptr in
+            ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rusagePtr in
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, rusagePtr)
+            }
+        }
+        guard result == 0 else { return (nil, nil) }
+        return (rusage.ri_diskio_bytesread, rusage.ri_diskio_byteswritten)
     }
 
     // MARK: - Bundle Grouping (3-Tier)
@@ -564,5 +705,535 @@ actor ProcessMonitor {
 
         cachedCoreLayout = layout
         return layout
+    }
+
+    // MARK: - Disk I/O via IOKit
+
+    private struct DiskIOResult {
+        struct PerDisk {
+            let id: String
+            let name: String
+            let readBytesPerSec: Double
+            let writeBytesPerSec: Double
+            let readOpsPerSec: Double
+            let writeOpsPerSec: Double
+            let readLatencyMs: Double
+            let writeLatencyMs: Double
+            let totalBytesRead: UInt64
+            let totalBytesWritten: UInt64
+        }
+        let perDisk: [PerDisk]
+        let aggregateReadBytesPerSec: Double
+        let aggregateWriteBytesPerSec: Double
+        let aggregateReadOpsPerSec: Double
+        let aggregateWriteOpsPerSec: Double
+        let aggregateReadLatencyMs: Double
+        let aggregateWriteLatencyMs: Double
+        let aggregateTotalBytesRead: UInt64
+        let aggregateTotalBytesWritten: UInt64
+    }
+
+    private func getDiskIOMetrics() -> DiskIOResult {
+        var iterator: io_iterator_t = 0
+        let matching = IOServiceMatching("IOBlockStorageDriver")
+        let result = IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator)
+        guard result == KERN_SUCCESS else {
+            return DiskIOResult(perDisk: [], aggregateReadBytesPerSec: 0, aggregateWriteBytesPerSec: 0,
+                                aggregateReadOpsPerSec: 0, aggregateWriteOpsPerSec: 0,
+                                aggregateReadLatencyMs: 0, aggregateWriteLatencyMs: 0,
+                                aggregateTotalBytesRead: 0, aggregateTotalBytesWritten: 0)
+        }
+        defer { IOObjectRelease(iterator) }
+
+        var perDisk: [DiskIOResult.PerDisk] = []
+        var aggReadBytes: UInt64 = 0
+        var aggWriteBytes: UInt64 = 0
+        var aggReadOps: UInt64 = 0
+        var aggWriteOps: UInt64 = 0
+        var aggReadLatency: UInt64 = 0
+        var aggWriteLatency: UInt64 = 0
+
+        var service = IOIteratorNext(iterator)
+        while service != 0 {
+            defer { IOObjectRelease(service); service = IOIteratorNext(iterator) }
+
+            guard let stats = IORegistryEntryCreateCFProperty(service, "Statistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] else { continue }
+
+            let bytesRead = stats["Bytes (Read)"] as? UInt64 ?? 0
+            let bytesWritten = stats["Bytes (Write)"] as? UInt64 ?? 0
+            let opsRead = stats["Operations (Read)"] as? UInt64 ?? 0
+            let opsWrite = stats["Operations (Write)"] as? UInt64 ?? 0
+            let latencyRead = stats["Latency Time (Read)"] as? UInt64 ?? 0
+            let latencyWrite = stats["Latency Time (Write)"] as? UInt64 ?? 0
+
+            // Get disk name from parent IOMedia
+            let diskName = getDiskName(for: service)
+            let diskID = getDiskBSDName(for: service) ?? "disk\(perDisk.count)"
+
+            let currentSnapshot = DiskSnapshot(
+                bytesRead: bytesRead, bytesWritten: bytesWritten,
+                opsRead: opsRead, opsWrite: opsWrite,
+                latencyRead: latencyRead, latencyWrite: latencyWrite
+            )
+
+            var readRate: Double = 0
+            var writeRate: Double = 0
+            var readOpsRate: Double = 0
+            var writeOpsRate: Double = 0
+            var readLatMs: Double = 0
+            var writeLatMs: Double = 0
+
+            if let previous = previousDiskStats[diskID] {
+                let dBytesRead = bytesRead >= previous.bytesRead ? bytesRead - previous.bytesRead : 0
+                let dBytesWritten = bytesWritten >= previous.bytesWritten ? bytesWritten - previous.bytesWritten : 0
+                let dOpsRead = opsRead >= previous.opsRead ? opsRead - previous.opsRead : 0
+                let dOpsWrite = opsWrite >= previous.opsWrite ? opsWrite - previous.opsWrite : 0
+                let dLatRead = latencyRead >= previous.latencyRead ? latencyRead - previous.latencyRead : 0
+                let dLatWrite = latencyWrite >= previous.latencyWrite ? latencyWrite - previous.latencyWrite : 0
+
+                // Rates per second (assume refresh interval ~2s, but use actual delta)
+                // IOKit latency is in nanoseconds
+                readRate = Double(dBytesRead)
+                writeRate = Double(dBytesWritten)
+                readOpsRate = Double(dOpsRead)
+                writeOpsRate = Double(dOpsWrite)
+                readLatMs = dOpsRead > 0 ? Double(dLatRead) / Double(dOpsRead) / 1_000_000 : 0
+                writeLatMs = dOpsWrite > 0 ? Double(dLatWrite) / Double(dOpsWrite) / 1_000_000 : 0
+            }
+
+            previousDiskStats[diskID] = currentSnapshot
+
+            aggReadBytes += bytesRead
+            aggWriteBytes += bytesWritten
+            aggReadOps += opsRead
+            aggWriteOps += opsWrite
+            aggReadLatency += latencyRead
+            aggWriteLatency += latencyWrite
+
+            perDisk.append(DiskIOResult.PerDisk(
+                id: diskID, name: diskName,
+                readBytesPerSec: readRate, writeBytesPerSec: writeRate,
+                readOpsPerSec: readOpsRate, writeOpsPerSec: writeOpsRate,
+                readLatencyMs: readLatMs, writeLatencyMs: writeLatMs,
+                totalBytesRead: bytesRead, totalBytesWritten: bytesWritten
+            ))
+        }
+
+        let aggReadRate = perDisk.reduce(0.0) { $0 + $1.readBytesPerSec }
+        let aggWriteRate = perDisk.reduce(0.0) { $0 + $1.writeBytesPerSec }
+        let aggReadOpsRate = perDisk.reduce(0.0) { $0 + $1.readOpsPerSec }
+        let aggWriteOpsRate = perDisk.reduce(0.0) { $0 + $1.writeOpsPerSec }
+        let totalOpsRead = perDisk.reduce(0.0) { $0 + $1.readOpsPerSec }
+        let totalOpsWrite = perDisk.reduce(0.0) { $0 + $1.writeOpsPerSec }
+        let avgReadLat = totalOpsRead > 0 ? perDisk.reduce(0.0) { $0 + $1.readLatencyMs * $1.readOpsPerSec } / totalOpsRead : 0
+        let avgWriteLat = totalOpsWrite > 0 ? perDisk.reduce(0.0) { $0 + $1.writeLatencyMs * $1.writeOpsPerSec } / totalOpsWrite : 0
+
+        return DiskIOResult(
+            perDisk: perDisk,
+            aggregateReadBytesPerSec: aggReadRate, aggregateWriteBytesPerSec: aggWriteRate,
+            aggregateReadOpsPerSec: aggReadOpsRate, aggregateWriteOpsPerSec: aggWriteOpsRate,
+            aggregateReadLatencyMs: avgReadLat, aggregateWriteLatencyMs: avgWriteLat,
+            aggregateTotalBytesRead: aggReadBytes, aggregateTotalBytesWritten: aggWriteBytes
+        )
+    }
+
+    private func getDiskName(for service: io_object_t) -> String {
+        var parent: io_object_t = 0
+        if IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS {
+            defer { IOObjectRelease(parent) }
+            var grandparent: io_object_t = 0
+            if IORegistryEntryGetParentEntry(parent, kIOServicePlane, &grandparent) == KERN_SUCCESS {
+                defer { IOObjectRelease(grandparent) }
+                if let name = IORegistryEntryCreateCFProperty(grandparent, "Model" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() {
+                    if let data = name as? Data, let str = String(data: data, encoding: .utf8) {
+                        return str.trimmingCharacters(in: .controlCharacters)
+                    }
+                    if let str = name as? String {
+                        return str
+                    }
+                }
+            }
+            // Try the parent's Product Name
+            if let name = IORegistryEntryCreateCFProperty(parent, "Product Name" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
+                return name
+            }
+        }
+        return "Disk"
+    }
+
+    private func getDiskBSDName(for service: io_object_t) -> String? {
+        var parent: io_object_t = 0
+        if IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS {
+            defer { IOObjectRelease(parent) }
+            if let name = IORegistryEntryCreateCFProperty(parent, "BSD Name" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
+                return name
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Disk Space via statfs
+
+    private func getVolumeInfo() -> [VolumeInfo] {
+        var buf: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo(&buf, MNT_NOWAIT)
+        guard count > 0, let mounts = buf else { return [] }
+
+        let hiddenPrefixes = [
+            "/System/Volumes/Preboot",
+            "/System/Volumes/Recovery",
+            "/System/Volumes/VM",
+            "/System/Volumes/Update",
+            "/System/Volumes/xarts",
+            "/System/Volumes/iSCPreboot",
+            "/private/var/vm",
+            "/dev",
+        ]
+
+        let allowedFSTypes: Set<String> = ["apfs", "hfs", "msdos", "exfat", "ntfs", "smbfs", "nfs", "ext4"]
+
+        var volumes: [VolumeInfo] = []
+        for i in 0..<Int(count) {
+            let fs = mounts[i]
+            let mountPoint = withUnsafePointer(to: fs.f_mntonname) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+            }
+            let fsType = withUnsafePointer(to: fs.f_fstypename) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) { String(cString: $0) }
+            }
+            let deviceName = withUnsafePointer(to: fs.f_mntfromname) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+            }
+
+            // Skip hidden system volumes
+            if hiddenPrefixes.contains(where: { mountPoint.hasPrefix($0) }) { continue }
+            if !allowedFSTypes.contains(fsType) { continue }
+            if fs.f_blocks == 0 { continue }
+
+            let blockSize = UInt64(fs.f_bsize)
+            let totalBytes = UInt64(fs.f_blocks) * blockSize
+            let availableBytes = UInt64(fs.f_bavail) * blockSize
+            let usedBytes = totalBytes - (UInt64(fs.f_bfree) * blockSize)
+
+            // Extract volume name from mount point
+            let name: String
+            if mountPoint == "/" {
+                name = "Macintosh HD"
+            } else {
+                name = URL(fileURLWithPath: mountPoint).lastPathComponent
+            }
+
+            // Extract BSD device name for linking (e.g., "/dev/disk3s5" -> "disk3")
+            let bsdName: String?
+            if deviceName.hasPrefix("/dev/") {
+                let devComponent = String(deviceName.dropFirst(5)) // "disk3s5"
+                // Extract root disk (strip slice): "disk3s5" -> "disk3"
+                if let range = devComponent.range(of: "s\\d+$", options: .regularExpression) {
+                    bsdName = String(devComponent[devComponent.startIndex..<range.lowerBound])
+                } else {
+                    bsdName = devComponent
+                }
+            } else {
+                bsdName = nil
+            }
+
+            volumes.append(VolumeInfo(
+                id: mountPoint,
+                name: name,
+                mountPoint: mountPoint,
+                totalBytes: totalBytes,
+                usedBytes: usedBytes,
+                availableBytes: availableBytes,
+                diskBSDName: bsdName
+            ))
+        }
+
+        return volumes
+    }
+
+    // MARK: - Network Stats via sysctl
+
+    private struct NetworkResult {
+        let interfaces: [NetworkInterfaceInfo]
+        let aggregateInBytesPerSec: Double
+        let aggregateOutBytesPerSec: Double
+        let aggregatePacketsInPerSec: Double
+        let aggregatePacketsOutPerSec: Double
+        let aggregateTotalBytesIn: UInt64
+        let aggregateTotalBytesOut: UInt64
+        let aggregateErrorsIn: UInt64
+        let aggregateErrorsOut: UInt64
+    }
+
+    private func getNetworkMetrics() -> NetworkResult {
+        let rawStats = getRawNetworkStats()
+        let addresses = getInterfaceAddresses()
+        let friendlyNames = getFriendlyInterfaceNames()
+
+        var interfaces: [NetworkInterfaceInfo] = []
+
+        for (name, stats) in rawStats {
+            // Filter: only interfaces with non-zero traffic
+            guard stats.bytesIn + stats.bytesOut > 0 else { continue }
+
+            let current = NetSnapshot(
+                bytesIn: stats.bytesIn, bytesOut: stats.bytesOut,
+                packetsIn: stats.packetsIn, packetsOut: stats.packetsOut
+            )
+
+            var inRate: Double = 0
+            var outRate: Double = 0
+            var pktInRate: Double = 0
+            var pktOutRate: Double = 0
+
+            if let previous = previousNetStats[name] {
+                let dIn = stats.bytesIn >= previous.bytesIn ? stats.bytesIn - previous.bytesIn : 0
+                let dOut = stats.bytesOut >= previous.bytesOut ? stats.bytesOut - previous.bytesOut : 0
+                let dPktIn = stats.packetsIn >= previous.packetsIn ? stats.packetsIn - previous.packetsIn : 0
+                let dPktOut = stats.packetsOut >= previous.packetsOut ? stats.packetsOut - previous.packetsOut : 0
+                inRate = Double(dIn)
+                outRate = Double(dOut)
+                pktInRate = Double(dPktIn)
+                pktOutRate = Double(dPktOut)
+            }
+
+            previousNetStats[name] = current
+
+            let displayName = friendlyNames[name] ?? inferInterfaceType(name)
+            let ifType = inferInterfaceType(name)
+            let addr = addresses[name]
+
+            interfaces.append(NetworkInterfaceInfo(
+                id: name,
+                displayName: displayName,
+                interfaceType: ifType,
+                ipv4Address: addr?.ipv4,
+                ipv6Address: addr?.ipv6,
+                macAddress: addr?.mac,
+                subnetMask: addr?.subnet,
+                bytesIn: stats.bytesIn,
+                bytesOut: stats.bytesOut,
+                packetsIn: stats.packetsIn,
+                packetsOut: stats.packetsOut,
+                errorsIn: stats.errorsIn,
+                errorsOut: stats.errorsOut,
+                inBytesPerSec: inRate,
+                outBytesPerSec: outRate
+            ))
+        }
+
+        // Sort by total traffic descending
+        interfaces.sort { ($0.bytesIn + $0.bytesOut) > ($1.bytesIn + $1.bytesOut) }
+
+        let aggIn = interfaces.reduce(0.0) { $0 + $1.inBytesPerSec }
+        let aggOut = interfaces.reduce(0.0) { $0 + $1.outBytesPerSec }
+        let aggPktIn = interfaces.reduce(0.0) { $0 + Double($1.packetsIn) }
+        let aggPktOut = interfaces.reduce(0.0) { $0 + Double($1.packetsOut) }
+        // Packet rates
+        let pktInRate = interfaces.reduce(0.0) { prev, iface in
+            if let snap = previousNetStats[iface.id] {
+                let delta = iface.packetsIn >= snap.packetsIn ? iface.packetsIn - snap.packetsIn : 0
+                return prev + Double(delta)
+            }
+            return prev
+        }
+        let pktOutRate = interfaces.reduce(0.0) { prev, iface in
+            if let snap = previousNetStats[iface.id] {
+                let delta = iface.packetsOut >= snap.packetsOut ? iface.packetsOut - snap.packetsOut : 0
+                return prev + Double(delta)
+            }
+            return prev
+        }
+        let aggTotalIn = interfaces.reduce(UInt64(0)) { $0 + $1.bytesIn }
+        let aggTotalOut = interfaces.reduce(UInt64(0)) { $0 + $1.bytesOut }
+        let aggErrorsIn = interfaces.reduce(UInt64(0)) { $0 + $1.errorsIn }
+        let aggErrorsOut = interfaces.reduce(UInt64(0)) { $0 + $1.errorsOut }
+
+        return NetworkResult(
+            interfaces: interfaces,
+            aggregateInBytesPerSec: aggIn,
+            aggregateOutBytesPerSec: aggOut,
+            aggregatePacketsInPerSec: pktInRate,
+            aggregatePacketsOutPerSec: pktOutRate,
+            aggregateTotalBytesIn: aggTotalIn,
+            aggregateTotalBytesOut: aggTotalOut,
+            aggregateErrorsIn: aggErrorsIn,
+            aggregateErrorsOut: aggErrorsOut
+        )
+    }
+
+    private struct RawNetStats {
+        let bytesIn: UInt64
+        let bytesOut: UInt64
+        let packetsIn: UInt64
+        let packetsOut: UInt64
+        let errorsIn: UInt64
+        let errorsOut: UInt64
+    }
+
+    private func getRawNetworkStats() -> [String: RawNetStats] {
+        var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
+        var len: Int = 0
+
+        guard sysctl(&mib, UInt32(mib.count), nil, &len, nil, 0) == 0, len > 0 else { return [:] }
+
+        var buf = [UInt8](repeating: 0, count: len)
+        guard sysctl(&mib, UInt32(mib.count), &buf, &len, nil, 0) == 0 else { return [:] }
+
+        var result: [String: RawNetStats] = [:]
+        var offset = 0
+
+        while offset < len {
+            let msgPtr = buf.withUnsafeBufferPointer { bufPtr in
+                (bufPtr.baseAddress! + offset).withMemoryRebound(to: if_msghdr.self, capacity: 1) { $0.pointee }
+            }
+
+            if Int32(msgPtr.ifm_type) == RTM_IFINFO2 {
+                let msg2 = buf.withUnsafeBufferPointer { bufPtr in
+                    (bufPtr.baseAddress! + offset).withMemoryRebound(to: if_msghdr2.self, capacity: 1) { $0.pointee }
+                }
+
+                // Get interface name
+                var ifName = [CChar](repeating: 0, count: Int(IFNAMSIZ))
+                if_indextoname(UInt32(msg2.ifm_index), &ifName)
+                let name = String(cString: ifName)
+
+                if !name.isEmpty {
+                    result[name] = RawNetStats(
+                        bytesIn: UInt64(msg2.ifm_data.ifi_ibytes),
+                        bytesOut: UInt64(msg2.ifm_data.ifi_obytes),
+                        packetsIn: UInt64(msg2.ifm_data.ifi_ipackets),
+                        packetsOut: UInt64(msg2.ifm_data.ifi_opackets),
+                        errorsIn: UInt64(msg2.ifm_data.ifi_ierrors),
+                        errorsOut: UInt64(msg2.ifm_data.ifi_oerrors)
+                    )
+                }
+            }
+
+            let msgLen = Int(msgPtr.ifm_msglen)
+            guard msgLen > 0 else { break }
+            offset += msgLen
+        }
+
+        return result
+    }
+
+    // MARK: - Interface Metadata
+
+    private struct InterfaceAddresses {
+        let ipv4: String?
+        let ipv6: String?
+        let mac: String?
+        let subnet: String?
+    }
+
+    private func getInterfaceAddresses() -> [String: InterfaceAddresses] {
+        var addrs: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&addrs) == 0, let firstAddr = addrs else { return [:] }
+        defer { freeifaddrs(addrs) }
+
+        var ipv4Map: [String: String] = [:]
+        var ipv6Map: [String: String] = [:]
+        var macMap: [String: String] = [:]
+        var subnetMap: [String: String] = [:]
+
+        var current: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let addr = current {
+            let name = String(cString: addr.pointee.ifa_name)
+            let family = addr.pointee.ifa_addr.pointee.sa_family
+
+            if family == UInt8(AF_INET) {
+                // IPv4
+                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(addr.pointee.ifa_addr, socklen_t(MemoryLayout<sockaddr_in>.size),
+                               &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    ipv4Map[name] = String(cString: hostname)
+                }
+                // Subnet mask
+                if let netmask = addr.pointee.ifa_netmask {
+                    var maskHost = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    if getnameinfo(netmask, socklen_t(MemoryLayout<sockaddr_in>.size),
+                                   &maskHost, socklen_t(maskHost.count), nil, 0, NI_NUMERICHOST) == 0 {
+                        subnetMap[name] = String(cString: maskHost)
+                    }
+                }
+            } else if family == UInt8(AF_INET6) {
+                // IPv6
+                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(addr.pointee.ifa_addr, socklen_t(MemoryLayout<sockaddr_in6>.size),
+                               &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    let ipv6Str = String(cString: hostname)
+                    // Prefer global over link-local
+                    if let existing = ipv6Map[name], !existing.hasPrefix("fe80") {
+                        // keep existing global
+                    } else {
+                        ipv6Map[name] = ipv6Str
+                    }
+                }
+            } else if family == UInt8(AF_LINK) {
+                // MAC address from sockaddr_dl
+                let sdl = addr.pointee.ifa_addr.withMemoryRebound(to: sockaddr_dl.self, capacity: 1) { $0.pointee }
+                let nlen = Int(sdl.sdl_nlen)
+                let alen = Int(sdl.sdl_alen)
+                if alen == 6 {
+                    var sdlCopy = sdl
+                    let macBytes = withUnsafePointer(to: &sdlCopy.sdl_data) { ptr in
+                        ptr.withMemoryRebound(to: UInt8.self, capacity: nlen + alen) { dataPtr in
+                            (0..<alen).map { dataPtr[nlen + $0] }
+                        }
+                    }
+                    let macStr = macBytes.map { String(format: "%02X", $0) }.joined(separator: ":")
+                    if macStr != "00:00:00:00:00:00" {
+                        macMap[name] = macStr
+                    }
+                }
+            }
+
+            current = addr.pointee.ifa_next
+        }
+
+        var result: [String: InterfaceAddresses] = [:]
+        let allNames = Set(Array(ipv4Map.keys) + Array(ipv6Map.keys) + Array(macMap.keys))
+        for name in allNames {
+            result[name] = InterfaceAddresses(
+                ipv4: ipv4Map[name],
+                ipv6: ipv6Map[name],
+                mac: macMap[name],
+                subnet: subnetMap[name]
+            )
+        }
+        return result
+    }
+
+    private func getFriendlyInterfaceNames() -> [String: String] {
+        if let cached = cachedFriendlyNames { return cached }
+
+        var names: [String: String] = [:]
+
+        if let interfaces = SCNetworkInterfaceCopyAll() as? [SCNetworkInterface] {
+            for iface in interfaces {
+                if let bsdName = SCNetworkInterfaceGetBSDName(iface) as String?,
+                   let displayName = SCNetworkInterfaceGetLocalizedDisplayName(iface) as String? {
+                    names[bsdName] = displayName
+                }
+            }
+        }
+
+        cachedFriendlyNames = names
+        return names
+    }
+
+    private func inferInterfaceType(_ name: String) -> String {
+        if name.hasPrefix("en") { return "Ethernet" }
+        if name.hasPrefix("utun") { return "VPN" }
+        if name.hasPrefix("ipsec") { return "VPN" }
+        if name.hasPrefix("bridge") { return "Bridge" }
+        if name == "awdl0" { return "AirDrop" }
+        if name == "llw0" { return "Low Latency WLAN" }
+        if name == "lo0" { return "Loopback" }
+        if name.hasPrefix("ap") { return "Access Point" }
+        if name.hasPrefix("gif") { return "Tunnel" }
+        if name.hasPrefix("stf") { return "6to4" }
+        return name
     }
 }

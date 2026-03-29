@@ -3,19 +3,45 @@ import Testing
 
 @Suite("ProcessEntry")
 struct ProcessEntryTests {
-    @Test func formattedCPUShowsDashBelowThreshold() {
-        let entry = makeEntry(cpu: 0.05)
-        #expect(entry.formattedCPU == "\u{2014}")
+    @Test func formattedCPUShowsDashForNil() {
+        let entry = makeEntry(cpu: nil)
+        #expect(entry.formattedCPU.text == "\u{2014}")
+        #expect(entry.formattedCPU.isAvailable == false)
+    }
+
+    @Test func formattedCPUShowsZeroForIdleProcess() {
+        let entry = makeEntry(cpu: 0.0)
+        #expect(entry.formattedCPU.text == "0.0%")
+        #expect(entry.formattedCPU.isAvailable == true)
     }
 
     @Test func formattedCPUShowsOneDecimalForNormalValues() {
         let entry = makeEntry(cpu: 45.3)
-        #expect(entry.formattedCPU == "45.3%")
+        #expect(entry.formattedCPU.text == "45.3%")
+        #expect(entry.formattedCPU.isAvailable == true)
     }
 
     @Test func formattedCPUShowsNoDecimalAbove100() {
         let entry = makeEntry(cpu: 234.7)
-        #expect(entry.formattedCPU == "235%")
+        #expect(entry.formattedCPU.text == "235%")
+        #expect(entry.formattedCPU.isAvailable == true)
+    }
+
+    @Test func formattedMemoryShowsDashForNil() {
+        let entry = makeEntry(memoryBytes: nil)
+        #expect(entry.formattedMemory.text == "\u{2014}")
+        #expect(entry.formattedMemory.isAvailable == false)
+    }
+
+    @Test func formattedMemoryShowsValueWhenAvailable() {
+        let entry = makeEntry(memoryBytes: 2_500_000_000)
+        #expect(entry.formattedMemory(binary: false).text == "2.5 GB")
+        #expect(entry.formattedMemory(binary: false).isAvailable == true)
+    }
+
+    @Test func formattedMemoryBinary() {
+        let entry = makeEntry(memoryBytes: 2_147_483_648)
+        #expect(entry.formattedMemory(binary: true).text == "2.0 GiB")
     }
 
     @Test func memoryMBCalculation() {
@@ -23,14 +49,9 @@ struct ProcessEntryTests {
         #expect(entry.memoryMB == 100.0)
     }
 
-    @Test func formattedMemoryDecimal() {
-        let entry = makeEntry(memoryBytes: 2_500_000_000)
-        #expect(entry.formattedMemory(binary: false) == "2.5 GB")
-    }
-
-    @Test func formattedMemoryBinary() {
-        let entry = makeEntry(memoryBytes: 2_147_483_648)
-        #expect(entry.formattedMemory(binary: true) == "2.0 GiB")
+    @Test func memoryMBDefaultsToZeroForNil() {
+        let entry = makeEntry(memoryBytes: nil)
+        #expect(entry.memoryMB == 0.0)
     }
 
     @Test func identityUsesCompositeKey() {
@@ -39,10 +60,22 @@ struct ProcessEntryTests {
         #expect(a != b)
     }
 
+    @Test func formatThreadsShowsDashForNil() {
+        let result = formatThreads(nil)
+        #expect(result.text == "\u{2014}")
+        #expect(result.isAvailable == false)
+    }
+
+    @Test func formatThreadsShowsValueWhenAvailable() {
+        let result = formatThreads(5)
+        #expect(result.text == "5")
+        #expect(result.isAvailable == true)
+    }
+
     private func makeEntry(
         pid: pid_t = 1,
-        cpu: Double = 0,
-        memoryBytes: UInt64 = 0
+        cpu: Double? = 0,
+        memoryBytes: UInt64? = 0
     ) -> ProcessEntry {
         ProcessEntry(
             id: .init(pid: pid, startTime: 0),
@@ -53,7 +86,9 @@ struct ProcessEntryTests {
             memoryBytes: memoryBytes,
             threadCount: 1,
             architecture: "arm64",
-            userName: "root"
+            userName: "root",
+            diskBytesRead: nil,
+            diskBytesWritten: nil
         )
     }
 }

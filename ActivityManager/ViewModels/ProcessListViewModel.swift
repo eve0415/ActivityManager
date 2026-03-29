@@ -10,6 +10,8 @@ nonisolated enum Tab: String, Sendable {
 nonisolated enum PerformanceMetric: String, CaseIterable, Identifiable, Sendable {
     case cpu = "CPU"
     case memory = "Memory"
+    case disk = "Disk"
+    case network = "Network"
     var id: String { rawValue }
 }
 
@@ -30,6 +32,10 @@ final class ProcessListViewModel {
     var selectedTab: Tab = .processes
     var selectedPerformanceMetric: PerformanceMetric = .cpu
     var showPerCore: Bool = false
+
+    // Disk/Network detail selection state
+    var selectedDiskIDs: Set<String> = []
+    var selectedInterfaceIDs: Set<String> = []
 
     // Section collapse state (persisted)
     var sectionAppsCollapsed: Bool {
@@ -66,6 +72,14 @@ final class ProcessListViewModel {
 
     var useBinaryUnits: Bool {
         UserDefaults.standard.string(forKey: "numberFormat") == "binary"
+    }
+
+    var showDiskReadColumn: Bool {
+        UserDefaults.standard.bool(forKey: "showDiskReadColumn")
+    }
+
+    var showDiskWriteColumn: Bool {
+        UserDefaults.standard.bool(forKey: "showDiskWriteColumn")
     }
 
     // MARK: - Init
@@ -156,14 +170,18 @@ final class ProcessListViewModel {
         let asc = sortAscending
         switch sortOrder {
         case .cpu:
-            return groups.sorted { asc ? $0.totalCPU < $1.totalCPU : $0.totalCPU > $1.totalCPU }
+            return groups.sorted { asc ? ($0.totalCPU ?? 0) < ($1.totalCPU ?? 0) : ($0.totalCPU ?? 0) > ($1.totalCPU ?? 0) }
         case .memory:
-            return groups.sorted { asc ? $0.totalMemoryBytes < $1.totalMemoryBytes : $0.totalMemoryBytes > $1.totalMemoryBytes }
+            return groups.sorted { asc ? ($0.totalMemoryBytes ?? 0) < ($1.totalMemoryBytes ?? 0) : ($0.totalMemoryBytes ?? 0) > ($1.totalMemoryBytes ?? 0) }
         case .name:
             let order: ComparisonResult = asc ? .orderedAscending : .orderedDescending
             return groups.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == order }
         case .processes:
             return groups.sorted { asc ? $0.processCount < $1.processCount : $0.processCount > $1.processCount }
+        case .diskRead:
+            return groups.sorted { asc ? ($0.totalDiskBytesRead ?? 0) < ($1.totalDiskBytesRead ?? 0) : ($0.totalDiskBytesRead ?? 0) > ($1.totalDiskBytesRead ?? 0) }
+        case .diskWrite:
+            return groups.sorted { asc ? ($0.totalDiskBytesWritten ?? 0) < ($1.totalDiskBytesWritten ?? 0) : ($0.totalDiskBytesWritten ?? 0) > ($1.totalDiskBytesWritten ?? 0) }
         }
     }
 
@@ -180,7 +198,7 @@ final class ProcessListViewModel {
         guard let lastOrder = state?.lastOrder, !lastOrder.isEmpty else {
             dampingState[category] = (
                 lastValues: Dictionary(uniqueKeysWithValues: ideallySorted.map {
-                    ($0.id, (cpu: $0.totalCPU, memory: $0.totalMemoryBytes))
+                    ($0.id, (cpu: $0.totalCPU ?? 0, memory: $0.totalMemoryBytes ?? 0))
                 }),
                 lastOrder: ideallySorted.map(\.id)
             )
@@ -194,10 +212,11 @@ final class ProcessListViewModel {
         var shouldResort = false
         for group in ideallySorted {
             if let last = lastValues[group.id] {
-                let cpuDelta = abs(group.totalCPU - last.cpu)
-                let memDelta = group.totalMemoryBytes > last.memory
-                    ? group.totalMemoryBytes - last.memory
-                    : last.memory - group.totalMemoryBytes
+                let cpuDelta = abs((group.totalCPU ?? 0) - last.cpu)
+                let currentMem = group.totalMemoryBytes ?? 0
+                let memDelta = currentMem > last.memory
+                    ? currentMem - last.memory
+                    : last.memory - currentMem
                 if cpuDelta > cpuThreshold || memDelta > memoryThreshold {
                     shouldResort = true
                     break
@@ -230,7 +249,7 @@ final class ProcessListViewModel {
 
         dampingState[category] = (
             lastValues: Dictionary(uniqueKeysWithValues: result.map {
-                ($0.id, (cpu: $0.totalCPU, memory: $0.totalMemoryBytes))
+                ($0.id, (cpu: $0.totalCPU ?? 0, memory: $0.totalMemoryBytes ?? 0))
             }),
             lastOrder: result.map(\.id)
         )

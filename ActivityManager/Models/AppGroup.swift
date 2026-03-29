@@ -8,29 +8,35 @@ nonisolated struct AppGroup: Identifiable, Sendable {
     var processes: [ProcessEntry]
 
     // Pre-computed aggregates (calculated at construction time)
-    let totalCPU: Double
-    let totalMemoryBytes: UInt64
-    let totalThreads: Int32
+    let totalCPU: Double?
+    let totalMemoryBytes: UInt64?
+    let totalThreads: Int32?
+    let totalDiskBytesRead: UInt64?
+    let totalDiskBytesWritten: UInt64?
 
     var totalMemoryMB: Double {
-        Double(totalMemoryBytes) / 1_048_576
+        Double(totalMemoryBytes ?? 0) / 1_048_576
     }
 
     var processCount: Int {
         processes.count
     }
 
-    var formattedCPU: String {
-        if totalCPU < 0.1 { return "\u{2014}" }
-        if totalCPU >= 100 { return String(format: "%.0f%%", totalCPU) }
-        return String(format: "%.1f%%", totalCPU)
-    }
+    var formattedCPU: FormattedMetric { formatCPU(totalCPU) }
 
-    var formattedMemory: String {
+    var formattedMemory: FormattedMetric {
         formatBytes(totalMemoryBytes, binary: false)
     }
 
-    func formattedMemory(binary: Bool) -> String {
+    func formattedMemory(binary: Bool) -> FormattedMetric {
         formatBytes(totalMemoryBytes, binary: binary)
+    }
+
+    func formattedDiskRead(binary: Bool) -> FormattedMetric {
+        formatBytes(totalDiskBytesRead, binary: binary)
+    }
+
+    func formattedDiskWrite(binary: Bool) -> FormattedMetric {
+        formatBytes(totalDiskBytesWritten, binary: binary)
     }
 }

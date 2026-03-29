@@ -49,7 +49,9 @@ struct ProcessListViewModelTests {
             processes: [],
             totalCPU: 0,
             totalMemoryBytes: 0,
-            totalThreads: 0
+            totalThreads: 0,
+            totalDiskBytesRead: nil,
+            totalDiskBytesWritten: nil
         )
 
         let icon1 = vm.icon(for: group)
