@@ -236,6 +236,10 @@ struct ProcessesTabView: View {
         groups: groups,
         isCollapsed: isCollapsed,
         useBinaryUnits: viewModel.useBinaryUnits,
+        showThreads: showThreads,
+        showPID: showPID,
+        showProcessCount: showProcessCount,
+        showArchitecture: showArchitecture,
         showDiskRead: showDiskRead,
         showDiskWrite: showDiskWrite,
         onToggle: onToggle
