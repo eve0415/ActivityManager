@@ -59,7 +59,8 @@ struct ProcessesTabView: View {
                 sortOrder: .name,
                 currentSort: $viewModel.sortOrder,
                 ascending: $viewModel.sortAscending,
-                alignment: .leading
+                alignment: .leading,
+                onSortChanged: { viewModel.applySortToCurrentData() }
             )
             Spacer()
 
@@ -68,7 +69,8 @@ struct ProcessesTabView: View {
                 sortOrder: .cpu,
                 currentSort: $viewModel.sortOrder,
                 ascending: $viewModel.sortAscending,
-                width: 70
+                width: 70,
+                onSortChanged: { viewModel.applySortToCurrentData() }
             )
 
             SortableColumnHeader(
@@ -76,7 +78,8 @@ struct ProcessesTabView: View {
                 sortOrder: .memory,
                 currentSort: $viewModel.sortOrder,
                 ascending: $viewModel.sortAscending,
-                width: 80
+                width: 80,
+                onSortChanged: { viewModel.applySortToCurrentData() }
             )
 
             if showThreads {
@@ -99,7 +102,8 @@ struct ProcessesTabView: View {
                     sortOrder: .processes,
                     currentSort: $viewModel.sortOrder,
                     ascending: $viewModel.sortAscending,
-                    width: 40
+                    width: 40,
+                    onSortChanged: { viewModel.applySortToCurrentData() }
                 )
             }
 

@@ -166,6 +166,13 @@ final class ProcessListViewModel {
         }
     }
 
+    // MARK: - Immediate Sort
+
+    func applySortToCurrentData() {
+        dampingState = [:]
+        self.appGroups = applyFiltersAndSort(appGroups)
+    }
+
     private func applyDampedSort(_ ideallySorted: [AppGroup], category: ProcessCategory) -> [AppGroup] {
         let state = dampingState[category]
 

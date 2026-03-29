@@ -7,6 +7,7 @@ struct SortableColumnHeader: View {
     @Binding var ascending: Bool
     var width: CGFloat? = nil
     var alignment: Alignment = .trailing
+    var onSortChanged: (() -> Void)? = nil
 
     private var isActive: Bool { currentSort == sortOrder }
 
@@ -18,6 +19,7 @@ struct SortableColumnHeader: View {
                 currentSort = sortOrder
                 ascending = false
             }
+            onSortChanged?()
         } label: {
             HStack(spacing: 2) {
                 Text(title)
