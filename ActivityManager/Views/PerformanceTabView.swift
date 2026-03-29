@@ -13,5 +13,6 @@ struct PerformanceTabView: View {
         } detail: {
             PerformanceDetailView(viewModel: viewModel)
         }
+        .toolbar(removing: .sidebarToggle)
     }
 }
