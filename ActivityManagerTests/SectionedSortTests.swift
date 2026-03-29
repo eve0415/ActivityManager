@@ -9,12 +9,12 @@ struct SectionedSortTests {
         vm.sortAscending = false
         await vm.refresh()
 
-        let appCPUs = vm.appSection.map(\.totalCPU)
+        let appCPUs = vm.appSection.map { $0.totalCPU ?? 0 }
         for i in 0..<(appCPUs.count - 1) {
             #expect(appCPUs[i] >= appCPUs[i + 1], "App section should be sorted by CPU descending")
         }
 
-        let sysCPUs = vm.systemSection.map(\.totalCPU)
+        let sysCPUs = vm.systemSection.map { $0.totalCPU ?? 0 }
         for i in 0..<(sysCPUs.count - 1) {
             #expect(sysCPUs[i] >= sysCPUs[i + 1], "System section should be sorted by CPU descending")
         }
@@ -37,6 +37,30 @@ struct SectionedSortTests {
 
         let totalInSections = vm.appSection.count + vm.backgroundSection.count + vm.systemSection.count
         #expect(totalInSections == vm.appGroups.count, "Sum of section counts should equal total groups")
+    }
+
+    @Test @MainActor func diskReadSortWorksPerSection() async {
+        let vm = ProcessListViewModel()
+        vm.sortOrder = .diskRead
+        vm.sortAscending = false
+        await vm.refresh()
+
+        let bgDiskRead = vm.backgroundSection.map { $0.totalDiskBytesRead ?? 0 }
+        for i in 0..<(bgDiskRead.count - 1) {
+            #expect(bgDiskRead[i] >= bgDiskRead[i + 1], "Background section should be sorted by disk read descending")
+        }
+    }
+
+    @Test @MainActor func diskWriteSortWorksPerSection() async {
+        let vm = ProcessListViewModel()
+        vm.sortOrder = .diskWrite
+        vm.sortAscending = false
+        await vm.refresh()
+
+        let bgDiskWrite = vm.backgroundSection.map { $0.totalDiskBytesWritten ?? 0 }
+        for i in 0..<(bgDiskWrite.count - 1) {
+            #expect(bgDiskWrite[i] >= bgDiskWrite[i + 1], "Background section should be sorted by disk write descending")
+        }
     }
 
     @Test @MainActor func immediateSortResetsDamping() async {

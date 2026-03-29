@@ -72,10 +72,75 @@ struct ProcessEntryTests {
         #expect(result.isAvailable == true)
     }
 
+    // MARK: - Throughput Formatting
+
+    @Test func formatThroughputBytesPerSec() {
+        let result = formatThroughput(500, binary: false)
+        #expect(result == "500 B/s")
+    }
+
+    @Test func formatThroughputKiloBytesPerSec() {
+        let result = formatThroughput(45_000, binary: false)
+        #expect(result == "45.0 KB/s")
+    }
+
+    @Test func formatThroughputMegaBytesPerSec() {
+        let result = formatThroughput(45_200_000, binary: false)
+        #expect(result == "45.2 MB/s")
+    }
+
+    @Test func formatThroughputGigaBytesPerSec() {
+        let result = formatThroughput(1_200_000_000, binary: false)
+        #expect(result == "1.2 GB/s")
+    }
+
+    @Test func formatThroughputBinaryMode() {
+        let result = formatThroughput(1_048_576, binary: true)
+        #expect(result == "1.0 MiB/s")
+    }
+
+    @Test func formatThroughputZero() {
+        let result = formatThroughput(0, binary: false)
+        #expect(result == "0 B/s")
+    }
+
+    @Test func formatThroughputMetricShowsDashForNil() {
+        let result = formatThroughputMetric(nil, binary: false)
+        #expect(result.text == "\u{2014}")
+        #expect(result.isAvailable == false)
+    }
+
+    @Test func formatThroughputMetricShowsValueWhenAvailable() {
+        let result = formatThroughputMetric(1_000_000, binary: false)
+        #expect(result.isAvailable == true)
+        #expect(result.text == "1.0 MB/s")
+    }
+
+    // MARK: - Disk Fields
+
+    @Test func formattedDiskReadShowsDashForNil() {
+        let entry = makeEntry()
+        #expect(entry.formattedDiskRead(binary: false).text == "\u{2014}")
+        #expect(entry.formattedDiskRead(binary: false).isAvailable == false)
+    }
+
+    @Test func formattedDiskReadShowsValueWhenAvailable() {
+        let entry = makeEntry(diskBytesRead: 2_500_000_000)
+        #expect(entry.formattedDiskRead(binary: false).text == "2.5 GB")
+        #expect(entry.formattedDiskRead(binary: false).isAvailable == true)
+    }
+
+    @Test func formattedDiskWriteShowsValueWhenAvailable() {
+        let entry = makeEntry(diskBytesWritten: 500_000_000)
+        #expect(entry.formattedDiskWrite(binary: false).text == "500 MB")
+    }
+
     private func makeEntry(
         pid: pid_t = 1,
         cpu: Double? = 0,
-        memoryBytes: UInt64? = 0
+        memoryBytes: UInt64? = 0,
+        diskBytesRead: UInt64? = nil,
+        diskBytesWritten: UInt64? = nil
     ) -> ProcessEntry {
         ProcessEntry(
             id: .init(pid: pid, startTime: 0),
@@ -87,8 +152,8 @@ struct ProcessEntryTests {
             threadCount: 1,
             architecture: "arm64",
             userName: "root",
-            diskBytesRead: nil,
-            diskBytesWritten: nil
+            diskBytesRead: diskBytesRead,
+            diskBytesWritten: diskBytesWritten
         )
     }
 }

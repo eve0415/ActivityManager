@@ -51,10 +51,42 @@ struct AppGroupTests {
         #expect(group.category == .app)
     }
 
+    // MARK: - Disk Aggregation
+
+    @Test func totalDiskBytesReadAggregatesAllProcesses() {
+        let group = makeGroup(cpuValues: [0, 0, 0], diskReadValues: [100_000, 200_000, 300_000])
+        #expect(group.totalDiskBytesRead == 600_000)
+    }
+
+    @Test func totalDiskBytesWrittenAggregatesAllProcesses() {
+        let group = makeGroup(cpuValues: [0, 0, 0], diskWriteValues: [50_000, 100_000, 150_000])
+        #expect(group.totalDiskBytesWritten == 300_000)
+    }
+
+    @Test func diskAggregationIsNilWhenAllNil() {
+        let group = makeGroup(cpuValues: [0, 0])
+        #expect(group.totalDiskBytesRead == nil)
+        #expect(group.totalDiskBytesWritten == nil)
+    }
+
+    @Test func formattedDiskReadShowsValue() {
+        let group = makeGroup(cpuValues: [0], diskReadValues: [2_500_000_000])
+        #expect(group.formattedDiskRead(binary: false).text == "2.5 GB")
+        #expect(group.formattedDiskRead(binary: false).isAvailable == true)
+    }
+
+    @Test func formattedDiskReadShowsDashWhenNil() {
+        let group = makeGroup(cpuValues: [0])
+        #expect(group.formattedDiskRead(binary: false).text == "\u{2014}")
+        #expect(group.formattedDiskRead(binary: false).isAvailable == false)
+    }
+
     private func makeGroup(
         cpuValues: [Double?] = [0],
         memoryValues: [UInt64?]? = nil,
         threadValues: [Int32?]? = nil,
+        diskReadValues: [UInt64?]? = nil,
+        diskWriteValues: [UInt64?]? = nil,
         category: ProcessCategory = .app
     ) -> AppGroup {
         let processes = cpuValues.enumerated().map { index, cpu in
@@ -68,8 +100,8 @@ struct AppGroupTests {
                 threadCount: threadValues?[index] ?? 1,
                 architecture: "arm64",
                 userName: "root",
-                diskBytesRead: nil,
-                diskBytesWritten: nil
+                diskBytesRead: diskReadValues?[index],
+                diskBytesWritten: diskWriteValues?[index]
             )
         }
         let measuredCPUs = processes.compactMap(\.cpuUsage)

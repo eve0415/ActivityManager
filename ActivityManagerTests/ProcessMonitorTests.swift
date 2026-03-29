@@ -17,11 +17,11 @@ struct ProcessMonitorTests {
         #expect(found, "Should include the current process (PID \(currentPID))")
     }
 
-    @Test func cpuDeltaIsZeroOnFirstSample() async {
+    @Test func cpuIsNilOnFirstSample() async {
         let monitor = ProcessMonitor()
         let entries = await monitor.snapshot()
-        let allZeroCPU = entries.allSatisfy { $0.cpuUsage == 0 }
-        #expect(allZeroCPU, "First sample should report 0% CPU for all processes")
+        let allNilCPU = entries.allSatisfy { $0.cpuUsage == nil }
+        #expect(allNilCPU, "First sample should report nil CPU for all processes (no prior snapshot for delta)")
     }
 
     @Test func secondSampleHasNonZeroCPU() async {
@@ -29,7 +29,7 @@ struct ProcessMonitorTests {
         _ = await monitor.snapshot()
         try? await Task.sleep(for: .milliseconds(500))
         let entries = await monitor.snapshot()
-        let hasNonZero = entries.contains { $0.cpuUsage > 0 }
+        let hasNonZero = entries.contains { ($0.cpuUsage ?? 0) > 0 }
         #expect(hasNonZero, "Second sample should have at least one process with non-zero CPU")
     }
 
@@ -111,5 +111,77 @@ struct ProcessMonitorTests {
         if let firstCore = metrics.perCoreHistory.first {
             #expect(firstCore.count == 3, "Each core should have 3 history entries after 3 samples")
         }
+    }
+
+    // MARK: - Disk Metrics
+
+    @Test func systemMetricsIncludesDiskFields() async {
+        let monitor = ProcessMonitor()
+        let metrics = await monitor.systemMetrics()
+        // Disk I/O may be zero in a VM but the fields should exist and not crash
+        #expect(metrics.diskReadBytesPerSec >= 0)
+        #expect(metrics.diskWriteBytesPerSec >= 0)
+        #expect(metrics.diskTotalBytesRead >= 0)
+        #expect(metrics.diskTotalBytesWritten >= 0)
+    }
+
+    @Test func diskHistoryGrows() async {
+        let monitor = ProcessMonitor()
+        _ = await monitor.systemMetrics()
+        _ = await monitor.systemMetrics()
+        let metrics = await monitor.systemMetrics()
+        #expect(metrics.diskReadHistory.count == 3)
+        #expect(metrics.diskWriteHistory.count == 3)
+    }
+
+    @Test func systemMetricsIncludesVolumes() async {
+        let monitor = ProcessMonitor()
+        let metrics = await monitor.systemMetrics()
+        // Should have at least one volume (the root filesystem)
+        #expect(!metrics.volumes.isEmpty, "Should detect at least one mounted volume")
+        if let root = metrics.volumes.first(where: { $0.mountPoint == "/" }) {
+            #expect(root.totalBytes > 0)
+            #expect(root.usedBytes > 0)
+        }
+    }
+
+    // MARK: - Network Metrics
+
+    @Test func systemMetricsIncludesNetworkFields() async {
+        let monitor = ProcessMonitor()
+        let metrics = await monitor.systemMetrics()
+        #expect(metrics.netInBytesPerSec >= 0)
+        #expect(metrics.netOutBytesPerSec >= 0)
+        #expect(metrics.netTotalBytesIn >= 0)
+        #expect(metrics.netTotalBytesOut >= 0)
+    }
+
+    @Test func networkHistoryGrows() async {
+        let monitor = ProcessMonitor()
+        _ = await monitor.systemMetrics()
+        _ = await monitor.systemMetrics()
+        let metrics = await monitor.systemMetrics()
+        #expect(metrics.netInHistory.count == 3)
+        #expect(metrics.netOutHistory.count == 3)
+    }
+
+    @Test func networkInterfacesHaveNonZeroTrafficFilter() async {
+        let monitor = ProcessMonitor()
+        let metrics = await monitor.systemMetrics()
+        // All returned interfaces should have non-zero traffic
+        for iface in metrics.networkInterfaces {
+            #expect(iface.bytesIn + iface.bytesOut > 0,
+                    "Interface \(iface.id) should have non-zero traffic")
+        }
+    }
+
+    // MARK: - Per-Process Disk
+
+    @Test func snapshotIncludesDiskFields() async {
+        let monitor = ProcessMonitor()
+        let entries = await monitor.snapshot()
+        // At least some processes should have disk data
+        let hasDisk = entries.contains { $0.diskBytesRead != nil }
+        #expect(hasDisk, "At least some processes should report disk I/O")
     }
 }
