@@ -42,7 +42,8 @@ nonisolated func formatThroughput(_ bytesPerSec: Double, binary: Bool) -> String
     }
     value /= divisor
   }
-  return String(format: "%.1f %@", value, units.last!.0)
+  guard let last = units.last else { return "0 B/s" }
+  return String(format: "%.1f %@", value, last.0)
 }
 
 // MARK: - Process Entry
@@ -83,25 +84,25 @@ nonisolated struct ProcessEntry: Identifiable, Hashable, Sendable {
 }
 
 nonisolated func formatBytes(_ bytes: UInt64, binary: Bool) -> String {
-  let mb: Double
-  let gb: Double
+  let megabytes: Double
+  let gigabytes: Double
   let mbLabel: String
   let gbLabel: String
 
   if binary {
-    mb = Double(bytes) / 1_048_576
-    gb = Double(bytes) / 1_073_741_824
+    megabytes = Double(bytes) / 1_048_576
+    gigabytes = Double(bytes) / 1_073_741_824
     mbLabel = "MiB"
     gbLabel = "GiB"
   } else {
-    mb = Double(bytes) / 1_000_000
-    gb = Double(bytes) / 1_000_000_000
+    megabytes = Double(bytes) / 1_000_000
+    gigabytes = Double(bytes) / 1_000_000_000
     mbLabel = "MB"
     gbLabel = "GB"
   }
 
-  if gb >= 1.0 {
-    return String(format: "%.1f %@", gb, gbLabel)
+  if gigabytes >= 1.0 {
+    return String(format: "%.1f %@", gigabytes, gbLabel)
   }
-  return String(format: "%.0f %@", mb, mbLabel)
+  return String(format: "%.0f %@", megabytes, mbLabel)
 }
