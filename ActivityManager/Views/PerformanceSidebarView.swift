@@ -4,6 +4,7 @@ import Charts
 struct PerformanceSidebarView: View {
     @Binding var selectedMetric: PerformanceMetric
     let metrics: SystemMetrics?
+    var binary: Bool = false
 
     var body: some View {
         ScrollView {
@@ -36,7 +37,7 @@ struct PerformanceSidebarView: View {
                         r + ($0.diskWriteHistory.indices.contains(i) ? $0.diskWriteHistory[i] : 0)
                     }},
                     currentValue: metrics?.totalDiskBytesPerSec,
-                    valueFormatter: { formatThroughput($0, binary: false) },
+                    valueFormatter: { formatThroughput($0, binary: binary) },
                     fixedScale: false
                 )
 
@@ -48,7 +49,7 @@ struct PerformanceSidebarView: View {
                         r + ($0.netOutHistory.indices.contains(i) ? $0.netOutHistory[i] : 0)
                     }},
                     currentValue: metrics?.totalNetBytesPerSec,
-                    valueFormatter: { formatThroughput($0, binary: false) },
+                    valueFormatter: { formatThroughput($0, binary: binary) },
                     fixedScale: false
                 )
             }

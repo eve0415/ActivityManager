@@ -5,6 +5,8 @@ struct ProcessSectionHeader: View {
     let groups: [AppGroup]
     let isCollapsed: Bool
     let useBinaryUnits: Bool
+    var showDiskRead: Bool = false
+    var showDiskWrite: Bool = false
     let onToggle: () -> Void
 
     private var totalCPU: Double? {
@@ -14,6 +16,16 @@ struct ProcessSectionHeader: View {
 
     private var totalMemory: UInt64? {
         let measured = groups.compactMap(\.totalMemoryBytes)
+        return measured.isEmpty ? nil : measured.reduce(0, +)
+    }
+
+    private var totalDiskRead: UInt64? {
+        let measured = groups.compactMap(\.totalDiskBytesRead)
+        return measured.isEmpty ? nil : measured.reduce(0, +)
+    }
+
+    private var totalDiskWrite: UInt64? {
+        let measured = groups.compactMap(\.totalDiskBytesWritten)
         return measured.isEmpty ? nil : measured.reduce(0, +)
     }
 
@@ -53,6 +65,15 @@ struct ProcessSectionHeader: View {
                     width: 80,
                     isAvailable: mem.isAvailable
                 )
+
+                if showDiskRead {
+                    let dr = formatBytes(totalDiskRead, binary: useBinaryUnits)
+                    StatCell(value: dr.text, width: 80, isAvailable: dr.isAvailable)
+                }
+                if showDiskWrite {
+                    let dw = formatBytes(totalDiskWrite, binary: useBinaryUnits)
+                    StatCell(value: dw.text, width: 80, isAvailable: dw.isAvailable)
+                }
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 16)

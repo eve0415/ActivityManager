@@ -7,13 +7,22 @@ struct NetworkDetailView: View {
 
     private var displayInHistory: [Double] {
         if selectedInterfaceIDs.isEmpty { return metrics.netInHistory }
-        // Per-interface history not stored yet; show aggregate when nothing selected
-        return metrics.netInHistory
+        let selected = metrics.networkInterfaces.filter { selectedInterfaceIDs.contains($0.id) }
+        guard let first = selected.first else { return metrics.netInHistory }
+        let count = first.inHistory.count
+        return (0..<count).map { i in
+            selected.reduce(0.0) { $0 + ($1.inHistory.indices.contains(i) ? $1.inHistory[i] : 0) }
+        }
     }
 
     private var displayOutHistory: [Double] {
         if selectedInterfaceIDs.isEmpty { return metrics.netOutHistory }
-        return metrics.netOutHistory
+        let selected = metrics.networkInterfaces.filter { selectedInterfaceIDs.contains($0.id) }
+        guard let first = selected.first else { return metrics.netOutHistory }
+        let count = first.outHistory.count
+        return (0..<count).map { i in
+            selected.reduce(0.0) { $0 + ($1.outHistory.indices.contains(i) ? $1.outHistory[i] : 0) }
+        }
     }
 
     private var displayInRate: Double {

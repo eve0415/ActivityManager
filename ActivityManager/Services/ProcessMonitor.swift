@@ -58,6 +58,7 @@ nonisolated private struct DiskSnapshot: Sendable {
     let opsWrite: UInt64
     let latencyRead: UInt64
     let latencyWrite: UInt64
+    let timestamp: TimeInterval
 }
 
 nonisolated private struct NetSnapshot: Sendable {
@@ -65,6 +66,7 @@ nonisolated private struct NetSnapshot: Sendable {
     let bytesOut: UInt64
     let packetsIn: UInt64
     let packetsOut: UInt64
+    let timestamp: TimeInterval
 }
 
 // MARK: - ProcessMonitor Actor
@@ -92,6 +94,8 @@ actor ProcessMonitor {
     private var previousNetStats: [String: NetSnapshot] = [:]
     private var netInHistory: [Double] = []
     private var netOutHistory: [Double] = []
+    private var perInterfaceInHistory: [String: [Double]] = [:]
+    private var perInterfaceOutHistory: [String: [Double]] = [:]
     private var cachedFriendlyNames: [String: String]?
 
     private let maxHistoryCount = 150
@@ -264,6 +268,20 @@ actor ProcessMonitor {
         netOutHistory.append(networkMetrics.aggregateOutBytesPerSec)
         if netOutHistory.count > maxHistoryCount {
             netOutHistory.removeFirst(netOutHistory.count - maxHistoryCount)
+        }
+
+        // Per-interface history
+        for iface in networkMetrics.interfaces {
+            if perInterfaceInHistory[iface.id] == nil { perInterfaceInHistory[iface.id] = [] }
+            if perInterfaceOutHistory[iface.id] == nil { perInterfaceOutHistory[iface.id] = [] }
+            perInterfaceInHistory[iface.id]!.append(iface.inBytesPerSec)
+            if perInterfaceInHistory[iface.id]!.count > maxHistoryCount {
+                perInterfaceInHistory[iface.id]!.removeFirst(perInterfaceInHistory[iface.id]!.count - maxHistoryCount)
+            }
+            perInterfaceOutHistory[iface.id]!.append(iface.outBytesPerSec)
+            if perInterfaceOutHistory[iface.id]!.count > maxHistoryCount {
+                perInterfaceOutHistory[iface.id]!.removeFirst(perInterfaceOutHistory[iface.id]!.count - maxHistoryCount)
+            }
         }
 
         let free = memoryMetrics.total - memoryMetrics.used - memoryMetrics.cached
@@ -770,10 +788,12 @@ actor ProcessMonitor {
             let diskName = getDiskName(for: service)
             let diskID = getDiskBSDName(for: service) ?? "disk\(perDisk.count)"
 
+            let now = ProcessInfo.processInfo.systemUptime
             let currentSnapshot = DiskSnapshot(
                 bytesRead: bytesRead, bytesWritten: bytesWritten,
                 opsRead: opsRead, opsWrite: opsWrite,
-                latencyRead: latencyRead, latencyWrite: latencyWrite
+                latencyRead: latencyRead, latencyWrite: latencyWrite,
+                timestamp: now
             )
 
             var readRate: Double = 0
@@ -784,6 +804,9 @@ actor ProcessMonitor {
             var writeLatMs: Double = 0
 
             if let previous = previousDiskStats[diskID] {
+                let elapsed = now - previous.timestamp
+                guard elapsed > 0 else { previousDiskStats[diskID] = currentSnapshot; continue }
+
                 let dBytesRead = bytesRead >= previous.bytesRead ? bytesRead - previous.bytesRead : 0
                 let dBytesWritten = bytesWritten >= previous.bytesWritten ? bytesWritten - previous.bytesWritten : 0
                 let dOpsRead = opsRead >= previous.opsRead ? opsRead - previous.opsRead : 0
@@ -791,12 +814,12 @@ actor ProcessMonitor {
                 let dLatRead = latencyRead >= previous.latencyRead ? latencyRead - previous.latencyRead : 0
                 let dLatWrite = latencyWrite >= previous.latencyWrite ? latencyWrite - previous.latencyWrite : 0
 
-                // Rates per second (assume refresh interval ~2s, but use actual delta)
-                // IOKit latency is in nanoseconds
-                readRate = Double(dBytesRead)
-                writeRate = Double(dBytesWritten)
-                readOpsRate = Double(dOpsRead)
-                writeOpsRate = Double(dOpsWrite)
+                // Divide by elapsed seconds for true per-second rates
+                readRate = Double(dBytesRead) / elapsed
+                writeRate = Double(dBytesWritten) / elapsed
+                readOpsRate = Double(dOpsRead) / elapsed
+                writeOpsRate = Double(dOpsWrite) / elapsed
+                // IOKit latency is in nanoseconds; average per operation
                 readLatMs = dOpsRead > 0 ? Double(dLatRead) / Double(dOpsRead) / 1_000_000 : 0
                 writeLatMs = dOpsWrite > 0 ? Double(dLatWrite) / Double(dOpsWrite) / 1_000_000 : 0
             }
@@ -971,14 +994,17 @@ actor ProcessMonitor {
         let friendlyNames = getFriendlyInterfaceNames()
 
         var interfaces: [NetworkInterfaceInfo] = []
+        var perIfacePacketRates: [String: (pktIn: Double, pktOut: Double)] = [:]
 
         for (name, stats) in rawStats {
             // Filter: only interfaces with non-zero traffic
             guard stats.bytesIn + stats.bytesOut > 0 else { continue }
 
+            let now = ProcessInfo.processInfo.systemUptime
             let current = NetSnapshot(
                 bytesIn: stats.bytesIn, bytesOut: stats.bytesOut,
-                packetsIn: stats.packetsIn, packetsOut: stats.packetsOut
+                packetsIn: stats.packetsIn, packetsOut: stats.packetsOut,
+                timestamp: now
             )
 
             var inRate: Double = 0
@@ -987,17 +1013,21 @@ actor ProcessMonitor {
             var pktOutRate: Double = 0
 
             if let previous = previousNetStats[name] {
-                let dIn = stats.bytesIn >= previous.bytesIn ? stats.bytesIn - previous.bytesIn : 0
-                let dOut = stats.bytesOut >= previous.bytesOut ? stats.bytesOut - previous.bytesOut : 0
-                let dPktIn = stats.packetsIn >= previous.packetsIn ? stats.packetsIn - previous.packetsIn : 0
-                let dPktOut = stats.packetsOut >= previous.packetsOut ? stats.packetsOut - previous.packetsOut : 0
-                inRate = Double(dIn)
-                outRate = Double(dOut)
-                pktInRate = Double(dPktIn)
-                pktOutRate = Double(dPktOut)
+                let elapsed = now - previous.timestamp
+                if elapsed > 0 {
+                    let dIn = stats.bytesIn >= previous.bytesIn ? stats.bytesIn - previous.bytesIn : 0
+                    let dOut = stats.bytesOut >= previous.bytesOut ? stats.bytesOut - previous.bytesOut : 0
+                    let dPktIn = stats.packetsIn >= previous.packetsIn ? stats.packetsIn - previous.packetsIn : 0
+                    let dPktOut = stats.packetsOut >= previous.packetsOut ? stats.packetsOut - previous.packetsOut : 0
+                    inRate = Double(dIn) / elapsed
+                    outRate = Double(dOut) / elapsed
+                    pktInRate = Double(dPktIn) / elapsed
+                    pktOutRate = Double(dPktOut) / elapsed
+                }
             }
 
             previousNetStats[name] = current
+            perIfacePacketRates[name] = (pktIn: pktInRate, pktOut: pktOutRate)
 
             let displayName = friendlyNames[name] ?? inferInterfaceType(name)
             let ifType = inferInterfaceType(name)
@@ -1018,32 +1048,20 @@ actor ProcessMonitor {
                 errorsIn: stats.errorsIn,
                 errorsOut: stats.errorsOut,
                 inBytesPerSec: inRate,
-                outBytesPerSec: outRate
+                outBytesPerSec: outRate,
+                inHistory: perInterfaceInHistory[name] ?? [],
+                outHistory: perInterfaceOutHistory[name] ?? []
             ))
         }
 
         // Sort by total traffic descending
         interfaces.sort { ($0.bytesIn + $0.bytesOut) > ($1.bytesIn + $1.bytesOut) }
 
+        // Aggregate from per-interface rates already computed above
         let aggIn = interfaces.reduce(0.0) { $0 + $1.inBytesPerSec }
         let aggOut = interfaces.reduce(0.0) { $0 + $1.outBytesPerSec }
-        let aggPktIn = interfaces.reduce(0.0) { $0 + Double($1.packetsIn) }
-        let aggPktOut = interfaces.reduce(0.0) { $0 + Double($1.packetsOut) }
-        // Packet rates
-        let pktInRate = interfaces.reduce(0.0) { prev, iface in
-            if let snap = previousNetStats[iface.id] {
-                let delta = iface.packetsIn >= snap.packetsIn ? iface.packetsIn - snap.packetsIn : 0
-                return prev + Double(delta)
-            }
-            return prev
-        }
-        let pktOutRate = interfaces.reduce(0.0) { prev, iface in
-            if let snap = previousNetStats[iface.id] {
-                let delta = iface.packetsOut >= snap.packetsOut ? iface.packetsOut - snap.packetsOut : 0
-                return prev + Double(delta)
-            }
-            return prev
-        }
+        let aggPktInRate = perIfacePacketRates.values.reduce(0.0) { $0 + $1.pktIn }
+        let aggPktOutRate = perIfacePacketRates.values.reduce(0.0) { $0 + $1.pktOut }
         let aggTotalIn = interfaces.reduce(UInt64(0)) { $0 + $1.bytesIn }
         let aggTotalOut = interfaces.reduce(UInt64(0)) { $0 + $1.bytesOut }
         let aggErrorsIn = interfaces.reduce(UInt64(0)) { $0 + $1.errorsIn }
@@ -1053,8 +1071,8 @@ actor ProcessMonitor {
             interfaces: interfaces,
             aggregateInBytesPerSec: aggIn,
             aggregateOutBytesPerSec: aggOut,
-            aggregatePacketsInPerSec: pktInRate,
-            aggregatePacketsOutPerSec: pktOutRate,
+            aggregatePacketsInPerSec: aggPktInRate,
+            aggregatePacketsOutPerSec: aggPktOutRate,
             aggregateTotalBytesIn: aggTotalIn,
             aggregateTotalBytesOut: aggTotalOut,
             aggregateErrorsIn: aggErrorsIn,

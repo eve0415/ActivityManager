@@ -59,6 +59,10 @@ nonisolated struct NetworkInterfaceInfo: Sendable, Identifiable {
     // Throughput (computed from deltas)
     let inBytesPerSec: Double
     let outBytesPerSec: Double
+
+    // Per-interface history for chart filtering
+    let inHistory: [Double]
+    let outHistory: [Double]
 }
 
 // MARK: - System Metrics

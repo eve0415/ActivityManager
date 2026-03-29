@@ -228,6 +228,8 @@ struct ProcessesTabView: View {
                 groups: groups,
                 isCollapsed: isCollapsed,
                 useBinaryUnits: viewModel.useBinaryUnits,
+                showDiskRead: showDiskRead,
+                showDiskWrite: showDiskWrite,
                 onToggle: onToggle
             )
             Divider()
