@@ -16,7 +16,6 @@ struct SettingsView: View {
 struct GeneralSettingsTab: View {
     @AppStorage("refreshInterval") private var refreshInterval: Double = 2.0
     @AppStorage("defaultSortOrder") private var defaultSortOrder: String = "CPU"
-    @AppStorage("showSystemProcesses") private var showSystemProcesses: Bool = true
     @AppStorage("launchAtLogin") private var launchAtLogin: Bool = false
     @AppStorage("numberFormat") private var numberFormat: String = "decimal"
     @AppStorage("defaultPerCore") private var defaultPerCore: Bool = false
@@ -36,8 +35,6 @@ struct GeneralSettingsTab: View {
                     Text(order.rawValue).tag(order.rawValue)
                 }
             }
-
-            Toggle("Show System Processes", isOn: $showSystemProcesses)
 
             Toggle("Launch at Login", isOn: Binding(
                 get: { launchAtLogin },

@@ -72,16 +72,24 @@ struct ProcessListViewModelTests {
         }
     }
 
-    @Test @MainActor func showSystemProcessesFilterWorks() async {
+    @Test @MainActor func sectionCollapsePersists() async {
         let vm = ProcessListViewModel()
-        vm.showSystemProcesses = true
-        await vm.refresh()
-        let withSystem = vm.appGroups.count
+        vm.sectionSystemCollapsed = false
+        #expect(UserDefaults.standard.bool(forKey: "sectionSystemCollapsed") == false)
+        vm.sectionSystemCollapsed = true
+        #expect(UserDefaults.standard.bool(forKey: "sectionSystemCollapsed") == true)
+    }
 
-        vm.showSystemProcesses = false
+    @Test @MainActor func categorizedSectionsFilterCorrectly() async {
+        let vm = ProcessListViewModel()
         await vm.refresh()
-        let withoutSystem = vm.appGroups.count
-
-        #expect(withoutSystem <= withSystem, "Hiding system processes should show same or fewer groups")
+        let apps = vm.appSection
+        let bg = vm.backgroundSection
+        let sys = vm.systemSection
+        let totalSectioned = apps.count + bg.count + sys.count
+        #expect(totalSectioned == vm.appGroups.count, "All groups should be in exactly one section")
+        for group in apps { #expect(group.category == .app) }
+        for group in bg { #expect(group.category == .background) }
+        for group in sys { #expect(group.category == .system) }
     }
 }

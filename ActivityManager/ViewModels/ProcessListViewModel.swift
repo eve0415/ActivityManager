@@ -30,17 +30,31 @@ final class ProcessListViewModel {
     var selectedTab: Tab = .processes
     var selectedPerformanceMetric: PerformanceMetric = .cpu
     var showPerCore: Bool = false
-    var showSystemProcesses: Bool {
-        didSet { UserDefaults.standard.set(showSystemProcesses, forKey: "showSystemProcesses") }
+
+    // Section collapse state (persisted)
+    var sectionAppsCollapsed: Bool {
+        didSet { UserDefaults.standard.set(sectionAppsCollapsed, forKey: "sectionAppsCollapsed") }
     }
+    var sectionBackgroundCollapsed: Bool {
+        didSet { UserDefaults.standard.set(sectionBackgroundCollapsed, forKey: "sectionBackgroundCollapsed") }
+    }
+    var sectionSystemCollapsed: Bool {
+        didSet { UserDefaults.standard.set(sectionSystemCollapsed, forKey: "sectionSystemCollapsed") }
+    }
+
+    // Categorized groups (derived from appGroups)
+    var appSection: [AppGroup] { appGroups.filter { $0.category == .app } }
+    var backgroundSection: [AppGroup] { appGroups.filter { $0.category == .background } }
+    var systemSection: [AppGroup] { appGroups.filter { $0.category == .system } }
 
     // MARK: - Private State
 
     private let monitor: ProcessMonitor
     private var refreshTask: Task<Void, Never>?
     private var iconCache: [String: NSImage] = [:]
-    private var lastGroupValues: [String: (cpu: Double, memory: UInt64)] = [:]
-    private var lastSortedOrder: [String] = []
+
+    // Per-section damping state
+    private var dampingState: [ProcessCategory: (lastValues: [String: (cpu: Double, memory: UInt64)], lastOrder: [String])] = [:]
 
     // MARK: - Settings (read from UserDefaults)
 
@@ -64,15 +78,16 @@ final class ProcessListViewModel {
             self.sortOrder = order
         }
 
-        // Read show system processes from settings
-        if UserDefaults.standard.object(forKey: "showSystemProcesses") == nil {
-            self.showSystemProcesses = true
-        } else {
-            self.showSystemProcesses = UserDefaults.standard.bool(forKey: "showSystemProcesses")
-        }
-
         // Read default per-core preference
         self.showPerCore = UserDefaults.standard.bool(forKey: "defaultPerCore")
+
+        self.sectionAppsCollapsed = UserDefaults.standard.bool(forKey: "sectionAppsCollapsed")
+        self.sectionBackgroundCollapsed = UserDefaults.standard.bool(forKey: "sectionBackgroundCollapsed")
+        if UserDefaults.standard.object(forKey: "sectionSystemCollapsed") == nil {
+            self.sectionSystemCollapsed = true
+        } else {
+            self.sectionSystemCollapsed = UserDefaults.standard.bool(forKey: "sectionSystemCollapsed")
+        }
     }
 
     // MARK: - Lifecycle
@@ -96,11 +111,15 @@ final class ProcessListViewModel {
     // MARK: - Refresh
 
     func refresh() async {
-        // Sync preferences that may change via Settings window
-        syncPreferences()
-
         let entries = await monitor.snapshot()
-        let groups = await monitor.groupedByApp(entries)
+
+        let dockPIDs = Set(
+            NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular }
+                .map(\.processIdentifier)
+        )
+
+        let groups = await monitor.groupedByApp(entries, dockAppPIDs: dockPIDs, currentUserName: NSUserName())
         await monitor.updateProcessCount(entries.count)
         let metrics = await monitor.systemMetrics()
 
@@ -108,23 +127,10 @@ final class ProcessListViewModel {
         self.systemMetrics = metrics
     }
 
-    private func syncPreferences() {
-        let storedShowSystem = UserDefaults.standard.object(forKey: "showSystemProcesses") == nil
-            ? true
-            : UserDefaults.standard.bool(forKey: "showSystemProcesses")
-        if showSystemProcesses != storedShowSystem {
-            showSystemProcesses = storedShowSystem
-        }
-    }
-
     // MARK: - Filtering & Sorting
 
     private func applyFiltersAndSort(_ groups: [AppGroup]) -> [AppGroup] {
         var filtered = groups
-
-        if !showSystemProcesses {
-            filtered = filtered.filter { $0.bundlePath != nil }
-        }
 
         if !searchText.isEmpty {
             let query = searchText.lowercased()
@@ -134,8 +140,15 @@ final class ProcessListViewModel {
             }
         }
 
-        let ideallySorted = sortGroups(filtered)
-        return applyDampedSort(ideallySorted)
+        var result: [AppGroup] = []
+        for category in ProcessCategory.allCases {
+            let sectionGroups = filtered.filter { $0.category == category }
+            let sorted = sortGroups(sectionGroups)
+            let damped = applyDampedSort(sorted, category: category)
+            result.append(contentsOf: damped)
+        }
+
+        return result
     }
 
     private func sortGroups(_ groups: [AppGroup]) -> [AppGroup] {
@@ -153,26 +166,30 @@ final class ProcessListViewModel {
         }
     }
 
-    private func applyDampedSort(_ ideallySorted: [AppGroup]) -> [AppGroup] {
-        guard !lastSortedOrder.isEmpty else {
-            lastSortedOrder = ideallySorted.map(\.id)
-            lastGroupValues = Dictionary(uniqueKeysWithValues: ideallySorted.map {
-                ($0.id, (cpu: $0.totalCPU, memory: $0.totalMemoryBytes))
-            })
+    private func applyDampedSort(_ ideallySorted: [AppGroup], category: ProcessCategory) -> [AppGroup] {
+        let state = dampingState[category]
+
+        guard let lastOrder = state?.lastOrder, !lastOrder.isEmpty else {
+            dampingState[category] = (
+                lastValues: Dictionary(uniqueKeysWithValues: ideallySorted.map {
+                    ($0.id, (cpu: $0.totalCPU, memory: $0.totalMemoryBytes))
+                }),
+                lastOrder: ideallySorted.map(\.id)
+            )
             return ideallySorted
         }
 
+        let lastValues = state?.lastValues ?? [:]
         let cpuThreshold = 2.0
         let memoryThreshold: UInt64 = 50 * 1_048_576
 
         var shouldResort = false
         for group in ideallySorted {
-            if let last = lastGroupValues[group.id] {
+            if let last = lastValues[group.id] {
                 let cpuDelta = abs(group.totalCPU - last.cpu)
                 let memDelta = group.totalMemoryBytes > last.memory
                     ? group.totalMemoryBytes - last.memory
                     : last.memory - group.totalMemoryBytes
-
                 if cpuDelta > cpuThreshold || memDelta > memoryThreshold {
                     shouldResort = true
                     break
@@ -184,18 +201,17 @@ final class ProcessListViewModel {
         }
 
         let currentIDs = Set(ideallySorted.map(\.id))
-        if lastSortedOrder.contains(where: { !currentIDs.contains($0) }) {
+        if lastOrder.contains(where: { !currentIDs.contains($0) }) {
             shouldResort = true
         }
 
         let result: [AppGroup]
         if shouldResort {
             result = ideallySorted
-            lastSortedOrder = ideallySorted.map(\.id)
         } else {
             var groupMap = Dictionary(uniqueKeysWithValues: ideallySorted.map { ($0.id, $0) })
             var ordered: [AppGroup] = []
-            for id in lastSortedOrder {
+            for id in lastOrder {
                 if let group = groupMap.removeValue(forKey: id) {
                     ordered.append(group)
                 }
@@ -204,9 +220,12 @@ final class ProcessListViewModel {
             result = ordered
         }
 
-        lastGroupValues = Dictionary(uniqueKeysWithValues: result.map {
-            ($0.id, (cpu: $0.totalCPU, memory: $0.totalMemoryBytes))
-        })
+        dampingState[category] = (
+            lastValues: Dictionary(uniqueKeysWithValues: result.map {
+                ($0.id, (cpu: $0.totalCPU, memory: $0.totalMemoryBytes))
+            }),
+            lastOrder: result.map(\.id)
+        )
 
         return result
     }
