@@ -33,9 +33,11 @@ struct PerformanceSidebarView: View {
                     metric: .disk,
                     label: "Disk",
                     color: .orange,
-                    history: metrics.map { $0.diskReadHistory.enumerated().map { i, r in
-                        r + ($0.diskWriteHistory.indices.contains(i) ? $0.diskWriteHistory[i] : 0)
-                    }},
+                    history: metrics.map { m in
+                        m.diskReadHistory.enumerated().map { i, r in
+                            r + (m.diskWriteHistory.indices.contains(i) ? m.diskWriteHistory[i] : 0)
+                        }
+                    },
                     currentValue: metrics?.totalDiskBytesPerSec,
                     valueFormatter: { formatThroughput($0, binary: binary) },
                     fixedScale: false
@@ -45,9 +47,11 @@ struct PerformanceSidebarView: View {
                     metric: .network,
                     label: "Network",
                     color: .purple,
-                    history: metrics.map { $0.netInHistory.enumerated().map { i, r in
-                        r + ($0.netOutHistory.indices.contains(i) ? $0.netOutHistory[i] : 0)
-                    }},
+                    history: metrics.map { m in
+                        m.netInHistory.enumerated().map { i, r in
+                            r + (m.netOutHistory.indices.contains(i) ? m.netOutHistory[i] : 0)
+                        }
+                    },
                     currentValue: metrics?.totalNetBytesPerSec,
                     valueFormatter: { formatThroughput($0, binary: binary) },
                     fixedScale: false

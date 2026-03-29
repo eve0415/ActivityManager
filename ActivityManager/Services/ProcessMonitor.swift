@@ -371,7 +371,7 @@ actor ProcessMonitor {
         var pathBuffer = [CChar](repeating: 0, count: Int(PROC_PIDPATHINFO_MAXSIZE))
         let pathLength = proc_pidpath(pid, &pathBuffer, PROC_PIDPATHINFO_MAXSIZE)
         guard pathLength > 0 else { return nil }
-        let path = String(cString: pathBuffer)
+        let path = String(decoding: pathBuffer.prefix(Int(pathLength)), as: UTF8.self)
         let name = URL(fileURLWithPath: path).lastPathComponent
 
         // Get PPID, start time, UID via sysctl (needed early for composite identity)
@@ -513,7 +513,7 @@ actor ProcessMonitor {
                 var pathBuffer = [CChar](repeating: 0, count: Int(PROC_PIDPATHINFO_MAXSIZE))
                 let pathLength = proc_pidpath(currentPID, &pathBuffer, PROC_PIDPATHINFO_MAXSIZE)
                 if pathLength > 0 {
-                    let parentPath = String(cString: pathBuffer)
+                    let parentPath = String(decoding: pathBuffer.prefix(Int(pathLength)), as: UTF8.self)
                     if let info = findBundleInPath(parentPath) {
                         bundleCache[entry.path] = info
                         return info
