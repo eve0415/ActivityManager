@@ -51,9 +51,9 @@ struct GetInfoSheet: View {
                     if let bundlePath = group.bundlePath {
                         LabeledContent("Bundle Path", value: bundlePath)
                     }
-                    LabeledContent("Total CPU", value: group.formattedCPU)
-                    LabeledContent("Total Memory", value: group.formattedMemory(binary: viewModel.useBinaryUnits))
-                    LabeledContent("Total Threads", value: "\(group.totalThreads)")
+                    LabeledContent("Total CPU", value: group.formattedCPU.text)
+                    LabeledContent("Total Memory", value: group.formattedMemory(binary: viewModel.useBinaryUnits).text)
+                    LabeledContent("Total Threads", value: formatThreads(group.totalThreads).text)
                     LabeledContent("Processes", value: "\(group.processCount)")
                 }
                 .formStyle(.grouped)
@@ -70,12 +70,16 @@ struct GetInfoSheet: View {
                                 Text("PID \(process.id.pid)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(process.formattedCPU)
+                                let cpu = process.formattedCPU
+                                Text(cpu.text)
                                     .font(.caption)
                                     .monospacedDigit()
-                                Text(process.formattedMemory(binary: viewModel.useBinaryUnits))
+                                    .foregroundStyle(cpu.isAvailable ? .primary : .secondary)
+                                let mem = process.formattedMemory(binary: viewModel.useBinaryUnits)
+                                Text(mem.text)
                                     .font(.caption)
                                     .monospacedDigit()
+                                    .foregroundStyle(mem.isAvailable ? .primary : .secondary)
                             }
                         }
                     }

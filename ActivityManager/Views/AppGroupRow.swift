@@ -8,6 +8,8 @@ struct AppGroupRow: View {
     var showPID: Bool = false
     var showProcessCount: Bool = false
     var showArchitecture: Bool = false
+    var showDiskRead: Bool = false
+    var showDiskWrite: Bool = false
     var isExpanded: Bool = false
     var onToggleExpand: (() -> Void)?
     let onQuit: () -> Void
@@ -50,13 +52,15 @@ struct AppGroupRow: View {
 
                 Spacer()
 
-                StatCell(value: group.formattedCPU, width: 70, color: cpuColor(group.totalCPU))
-                StatCell(
-                    value: group.formattedMemory(binary: useBinaryUnits),
-                    width: 80
-                )
+                let cpu = group.formattedCPU
+                StatCell(value: cpu.text, width: 70, color: cpuColor(group.totalCPU), isAvailable: cpu.isAvailable)
+
+                let mem = group.formattedMemory(binary: useBinaryUnits)
+                StatCell(value: mem.text, width: 80, isAvailable: mem.isAvailable)
+
                 if showThreads {
-                    StatCell(value: "\(group.totalThreads)", width: 60)
+                    let threads = formatThreads(group.totalThreads)
+                    StatCell(value: threads.text, width: 60, isAvailable: threads.isAvailable)
                 }
                 if showPID {
                     StatCell(value: "\(group.processes.first?.id.pid ?? 0)", width: 60)
@@ -65,7 +69,15 @@ struct AppGroupRow: View {
                     StatCell(value: "\(group.processCount)", width: 40)
                 }
                 if showArchitecture {
-                    StatCell(value: group.processes.first?.architecture ?? "—", width: 70)
+                    StatCell(value: group.processes.first?.architecture ?? "\u{2014}", width: 70)
+                }
+                if showDiskRead {
+                    let dr = group.formattedDiskRead(binary: useBinaryUnits)
+                    StatCell(value: dr.text, width: 80, isAvailable: dr.isAvailable)
+                }
+                if showDiskWrite {
+                    let dw = group.formattedDiskWrite(binary: useBinaryUnits)
+                    StatCell(value: dw.text, width: 80, isAvailable: dw.isAvailable)
                 }
             }
             .padding(.vertical, 4)
@@ -100,13 +112,15 @@ struct AppGroupRow: View {
 
                             Spacer()
 
-                            StatCell(value: process.formattedCPU, width: 70, color: cpuColor(process.cpuUsage))
-                            StatCell(
-                                value: process.formattedMemory(binary: useBinaryUnits),
-                                width: 80
-                            )
+                            let procCPU = process.formattedCPU
+                            StatCell(value: procCPU.text, width: 70, color: cpuColor(process.cpuUsage), isAvailable: procCPU.isAvailable)
+
+                            let procMem = process.formattedMemory(binary: useBinaryUnits)
+                            StatCell(value: procMem.text, width: 80, isAvailable: procMem.isAvailable)
+
                             if showThreads {
-                                StatCell(value: "\(process.threadCount)", width: 60)
+                                let procThreads = formatThreads(process.threadCount)
+                                StatCell(value: procThreads.text, width: 60, isAvailable: procThreads.isAvailable)
                             }
                             if showPID {
                                 StatCell(value: "\(process.id.pid)", width: 60)
@@ -116,6 +130,14 @@ struct AppGroupRow: View {
                             }
                             if showArchitecture {
                                 StatCell(value: process.architecture, width: 70)
+                            }
+                            if showDiskRead {
+                                let dr = process.formattedDiskRead(binary: useBinaryUnits)
+                                StatCell(value: dr.text, width: 80, isAvailable: dr.isAvailable)
+                            }
+                            if showDiskWrite {
+                                let dw = process.formattedDiskWrite(binary: useBinaryUnits)
+                                StatCell(value: dw.text, width: 80, isAvailable: dw.isAvailable)
                             }
                         }
                         .padding(.vertical, 2)
@@ -145,7 +167,8 @@ struct AppGroupRow: View {
         }
     }
 
-    private func cpuColor(_ cpu: Double) -> Color? {
+    private func cpuColor(_ cpu: Double?) -> Color? {
+        guard let cpu else { return nil }
         if cpu > 70 { return .red }
         if cpu > 30 { return .orange }
         return nil

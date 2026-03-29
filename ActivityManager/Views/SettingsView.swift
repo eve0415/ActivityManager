@@ -72,6 +72,8 @@ struct ColumnsSettingsTab: View {
     @AppStorage("showPIDColumn") private var showPID: Bool = false
     @AppStorage("showProcessCountColumn") private var showProcessCount: Bool = false
     @AppStorage("showArchitectureColumn") private var showArchitecture: Bool = false
+    @AppStorage("showDiskReadColumn") private var showDiskRead: Bool = false
+    @AppStorage("showDiskWriteColumn") private var showDiskWrite: Bool = false
 
     var body: some View {
         Form {
@@ -85,6 +87,8 @@ struct ColumnsSettingsTab: View {
                 Toggle("PID", isOn: $showPID)
                 Toggle("Process Count", isOn: $showProcessCount)
                 Toggle("Architecture", isOn: $showArchitecture)
+                Toggle("Disk Read", isOn: $showDiskRead)
+                Toggle("Disk Write", isOn: $showDiskWrite)
             }
         }
         .formStyle(.grouped)

@@ -7,6 +7,8 @@ struct ProcessesTabView: View {
     @AppStorage("showPIDColumn") private var showPID: Bool = false
     @AppStorage("showProcessCountColumn") private var showProcessCount: Bool = false
     @AppStorage("showArchitectureColumn") private var showArchitecture: Bool = false
+    @AppStorage("showDiskReadColumn") private var showDiskRead: Bool = false
+    @AppStorage("showDiskWriteColumn") private var showDiskWrite: Bool = false
 
     @State private var hoveredGroupID: String?
     @FocusState private var isListFocused: Bool
@@ -113,6 +115,28 @@ struct ProcessesTabView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 70, alignment: .trailing)
             }
+
+            if showDiskRead {
+                SortableColumnHeader(
+                    title: "Disk Read",
+                    sortOrder: .diskRead,
+                    currentSort: $viewModel.sortOrder,
+                    ascending: $viewModel.sortAscending,
+                    width: 80,
+                    onSortChanged: { viewModel.applySortToCurrentData() }
+                )
+            }
+
+            if showDiskWrite {
+                SortableColumnHeader(
+                    title: "Disk Write",
+                    sortOrder: .diskWrite,
+                    currentSort: $viewModel.sortOrder,
+                    ascending: $viewModel.sortAscending,
+                    width: 80,
+                    onSortChanged: { viewModel.applySortToCurrentData() }
+                )
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -218,6 +242,8 @@ struct ProcessesTabView: View {
                         showPID: showPID,
                         showProcessCount: showProcessCount,
                         showArchitecture: showArchitecture,
+                        showDiskRead: showDiskRead,
+                        showDiskWrite: showDiskWrite,
                         isExpanded: viewModel.expandedGroupIDs.contains(group.id),
                         onToggleExpand: {
                             withAnimation(.easeInOut(duration: 0.15)) {

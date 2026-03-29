@@ -7,12 +7,14 @@ struct ProcessSectionHeader: View {
     let useBinaryUnits: Bool
     let onToggle: () -> Void
 
-    private var totalCPU: Double {
-        groups.reduce(0.0) { $0 + $1.totalCPU }
+    private var totalCPU: Double? {
+        let measured = groups.compactMap(\.totalCPU)
+        return measured.isEmpty ? nil : measured.reduce(0.0, +)
     }
 
-    private var totalMemory: UInt64 {
-        groups.reduce(UInt64(0)) { $0 + $1.totalMemoryBytes }
+    private var totalMemory: UInt64? {
+        let measured = groups.compactMap(\.totalMemoryBytes)
+        return measured.isEmpty ? nil : measured.reduce(0, +)
     }
 
     private var groupCount: Int {
@@ -37,15 +39,19 @@ struct ProcessSectionHeader: View {
 
                 Spacer()
 
+                let cpu = formatCPU(totalCPU)
                 StatCell(
-                    value: formattedCPU,
+                    value: cpu.text,
                     width: 70,
-                    color: cpuColor
+                    color: cpuColor,
+                    isAvailable: cpu.isAvailable
                 )
 
+                let mem = formatBytes(totalMemory, binary: useBinaryUnits)
                 StatCell(
-                    value: formatBytes(totalMemory, binary: useBinaryUnits),
-                    width: 80
+                    value: mem.text,
+                    width: 80,
+                    isAvailable: mem.isAvailable
                 )
             }
             .padding(.vertical, 6)
@@ -56,13 +62,8 @@ struct ProcessSectionHeader: View {
         .background(.quaternary.opacity(0.5))
     }
 
-    private var formattedCPU: String {
-        if totalCPU < 0.1 { return "\u{2014}" }
-        if totalCPU >= 100 { return String(format: "%.0f%%", totalCPU) }
-        return String(format: "%.1f%%", totalCPU)
-    }
-
     private var cpuColor: Color? {
+        guard let totalCPU else { return nil }
         if totalCPU > 70 { return .red }
         if totalCPU > 30 { return .orange }
         return nil
