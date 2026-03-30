@@ -9,6 +9,7 @@ struct ProcessSectionHeader: View {
   var showPID: Bool = false
   var showProcessCount: Bool = false
   var showArchitecture: Bool = false
+  var showDiskPercent: Bool = false
   var showDiskRead: Bool = false
   var showDiskWrite: Bool = false
   let onToggle: () -> Void
@@ -23,14 +24,19 @@ struct ProcessSectionHeader: View {
     return measured.isEmpty ? nil : measured.reduce(0, +)
   }
 
-  private var totalDiskRead: UInt64? {
-    let measured = groups.compactMap(\.totalDiskBytesRead)
-    return measured.isEmpty ? nil : measured.reduce(0, +)
+  private var totalDiskPercent: Double? {
+    let measured = groups.compactMap(\.totalDiskPercent)
+    return measured.isEmpty ? nil : measured.reduce(0.0, +)
   }
 
-  private var totalDiskWrite: UInt64? {
-    let measured = groups.compactMap(\.totalDiskBytesWritten)
-    return measured.isEmpty ? nil : measured.reduce(0, +)
+  private var totalDiskReadRate: Double? {
+    let measured = groups.compactMap(\.totalDiskReadRate)
+    return measured.isEmpty ? nil : measured.reduce(0.0, +)
+  }
+
+  private var totalDiskWriteRate: Double? {
+    let measured = groups.compactMap(\.totalDiskWriteRate)
+    return measured.isEmpty ? nil : measured.reduce(0.0, +)
   }
 
   private var totalThreads: Int32? {
@@ -97,12 +103,17 @@ struct ProcessSectionHeader: View {
           StatCell(value: "\u{2014}", width: 70, isAvailable: false)
         }
 
+        if showDiskPercent {
+          let dp = formatCPU(totalDiskPercent)
+          StatCell(
+            value: dp.text, width: 70, color: diskPercentColor, isAvailable: dp.isAvailable)
+        }
         if showDiskRead {
-          let diskRead = formatBytes(totalDiskRead, binary: useBinaryUnits)
+          let diskRead = formattedTotalDiskRead
           StatCell(value: diskRead.text, width: 80, isAvailable: diskRead.isAvailable)
         }
         if showDiskWrite {
-          let diskWrite = formatBytes(totalDiskWrite, binary: useBinaryUnits)
+          let diskWrite = formattedTotalDiskWrite
           StatCell(value: diskWrite.text, width: 80, isAvailable: diskWrite.isAvailable)
         }
       }
@@ -112,6 +123,27 @@ struct ProcessSectionHeader: View {
     }
     .buttonStyle(.plain)
     .background(.quaternary.opacity(0.5))
+  }
+
+  private var formattedTotalDiskRead: FormattedMetric {
+    guard let rate = totalDiskReadRate else {
+      return FormattedMetric(text: "\u{2014}", isAvailable: false)
+    }
+    return FormattedMetric(text: formatThroughput(rate, binary: useBinaryUnits), isAvailable: true)
+  }
+
+  private var formattedTotalDiskWrite: FormattedMetric {
+    guard let rate = totalDiskWriteRate else {
+      return FormattedMetric(text: "\u{2014}", isAvailable: false)
+    }
+    return FormattedMetric(text: formatThroughput(rate, binary: useBinaryUnits), isAvailable: true)
+  }
+
+  private var diskPercentColor: Color? {
+    guard let totalDiskPercent else { return nil }
+    if totalDiskPercent > 70 { return .red }
+    if totalDiskPercent > 30 { return .orange }
+    return nil
   }
 
   private var cpuColor: Color? {

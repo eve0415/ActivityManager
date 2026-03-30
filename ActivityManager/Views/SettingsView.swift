@@ -74,6 +74,7 @@ struct ColumnsSettingsTab: View {
   @AppStorage("showPIDColumn") private var showPID: Bool = false
   @AppStorage("showProcessCountColumn") private var showProcessCount: Bool = false
   @AppStorage("showArchitectureColumn") private var showArchitecture: Bool = false
+  @AppStorage("showDiskPercentColumn") private var showDiskPercent: Bool = false
   @AppStorage("showDiskReadColumn") private var showDiskRead: Bool = false
   @AppStorage("showDiskWriteColumn") private var showDiskWrite: Bool = false
 
@@ -89,6 +90,7 @@ struct ColumnsSettingsTab: View {
         Toggle("PID", isOn: $showPID)
         Toggle("Process Count", isOn: $showProcessCount)
         Toggle("Architecture", isOn: $showArchitecture)
+        Toggle("Disk %", isOn: $showDiskPercent)
         Toggle("Disk Read", isOn: $showDiskRead)
         Toggle("Disk Write", isOn: $showDiskWrite)
       }

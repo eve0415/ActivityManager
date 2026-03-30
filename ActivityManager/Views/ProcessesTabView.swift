@@ -7,6 +7,7 @@ struct ProcessesTabView: View {
   @AppStorage("showPIDColumn") private var showPID: Bool = false
   @AppStorage("showProcessCountColumn") private var showProcessCount: Bool = false
   @AppStorage("showArchitectureColumn") private var showArchitecture: Bool = false
+  @AppStorage("showDiskPercentColumn") private var showDiskPercent: Bool = false
   @AppStorage("showDiskReadColumn") private var showDiskRead: Bool = false
   @AppStorage("showDiskWriteColumn") private var showDiskWrite: Bool = false
 
@@ -116,6 +117,17 @@ struct ProcessesTabView: View {
           .font(.caption)
           .foregroundStyle(.secondary)
           .frame(width: 70, alignment: .trailing)
+      }
+
+      if showDiskPercent {
+        SortableColumnHeader(
+          title: "Disk %",
+          sortOrder: .diskPercent,
+          currentSort: $viewModel.sortOrder,
+          ascending: $viewModel.sortAscending,
+          width: 70,
+          onSortChanged: { viewModel.applySortToCurrentData() }
+        )
       }
 
       if showDiskRead {
@@ -240,6 +252,7 @@ struct ProcessesTabView: View {
         showPID: showPID,
         showProcessCount: showProcessCount,
         showArchitecture: showArchitecture,
+        showDiskPercent: showDiskPercent,
         showDiskRead: showDiskRead,
         showDiskWrite: showDiskWrite,
         onToggle: onToggle
@@ -256,6 +269,7 @@ struct ProcessesTabView: View {
             showPID: showPID,
             showProcessCount: showProcessCount,
             showArchitecture: showArchitecture,
+            showDiskPercent: showDiskPercent,
             showDiskRead: showDiskRead,
             showDiskWrite: showDiskWrite,
             isExpanded: viewModel.expandedGroupIDs.contains(group.id),

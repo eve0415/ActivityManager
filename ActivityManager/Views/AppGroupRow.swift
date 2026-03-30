@@ -8,6 +8,7 @@ struct AppGroupRow: View {
   var showPID: Bool = false
   var showProcessCount: Bool = false
   var showArchitecture: Bool = false
+  var showDiskPercent: Bool = false
   var showDiskRead: Bool = false
   var showDiskWrite: Bool = false
   var isExpanded: Bool = false
@@ -72,6 +73,12 @@ struct AppGroupRow: View {
         if showArchitecture {
           StatCell(value: group.processes.first?.architecture ?? "\u{2014}", width: 70)
         }
+        if showDiskPercent {
+          let dp = group.formattedDiskPercent
+          StatCell(
+            value: dp.text, width: 70, color: diskPercentColor(group.totalDiskPercent),
+            isAvailable: dp.isAvailable)
+        }
         if showDiskRead {
           let diskRead = group.formattedDiskRead(binary: useBinaryUnits)
           StatCell(value: diskRead.text, width: 80, isAvailable: diskRead.isAvailable)
@@ -134,6 +141,12 @@ struct AppGroupRow: View {
               if showArchitecture {
                 StatCell(value: process.architecture, width: 70)
               }
+              if showDiskPercent {
+                let dp = process.formattedDiskPercent
+                StatCell(
+                  value: dp.text, width: 70, color: diskPercentColor(process.diskPercent),
+                  isAvailable: dp.isAvailable)
+              }
               if showDiskRead {
                 let diskRead = process.formattedDiskRead(binary: useBinaryUnits)
                 StatCell(value: diskRead.text, width: 80, isAvailable: diskRead.isAvailable)
@@ -174,6 +187,13 @@ struct AppGroupRow: View {
     guard let cpu else { return nil }
     if cpu > 70 { return .red }
     if cpu > 30 { return .orange }
+    return nil
+  }
+
+  private func diskPercentColor(_ pct: Double?) -> Color? {
+    guard let pct else { return nil }
+    if pct > 70 { return .red }
+    if pct > 30 { return .orange }
     return nil
   }
 }
