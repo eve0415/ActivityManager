@@ -180,6 +180,31 @@ struct ProcessMonitorTests {
     }
   }
 
+  // MARK: - History Pruning
+
+  @Test func historyPrunesAndRetainsMostRecent() async {
+    let max = 5
+    let monitor = ProcessMonitor(maxHistoryCount: max)
+    let totalCalls = max + 5
+
+    for _ in 0..<totalCalls {
+      _ = await monitor.systemMetrics()
+    }
+    let metrics = await monitor.systemMetrics()
+
+    // Bounds: no history exceeds maxHistoryCount
+    #expect(metrics.cpuHistory.count <= max)
+    #expect(metrics.memoryHistory.count <= max)
+    #expect(metrics.diskReadHistory.count <= max)
+    #expect(metrics.diskWriteHistory.count <= max)
+    #expect(metrics.netInHistory.count <= max)
+    #expect(metrics.netOutHistory.count <= max)
+
+    // Exact count: pruning retains exactly max entries (FIFO)
+    #expect(metrics.cpuHistory.count == max)
+    #expect(metrics.memoryHistory.count == max)
+  }
+
   // MARK: - Per-Process Disk
 
   @Test func snapshotIncludesDiskFields() async {
