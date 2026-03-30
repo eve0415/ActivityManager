@@ -259,16 +259,21 @@ actor ProcessMonitor {
 
     // Per-disk history
     for disk in diskIO.perDisk {
-      perDiskReadHistory[disk.id, default: []].append(disk.readBytesPerSec)
-      if perDiskReadHistory[disk.id, default: []].count > maxHistoryCount {
-        perDiskReadHistory[disk.id]?.removeFirst(
-          (perDiskReadHistory[disk.id]?.count ?? 0) - maxHistoryCount)
+      var readHist = perDiskReadHistory[disk.id, default: []]
+      readHist.append(disk.readBytesPerSec)
+      let readExcess = readHist.count - maxHistoryCount
+      if readExcess > 0 {
+        readHist.removeFirst(readExcess)
       }
-      perDiskWriteHistory[disk.id, default: []].append(disk.writeBytesPerSec)
-      if perDiskWriteHistory[disk.id, default: []].count > maxHistoryCount {
-        perDiskWriteHistory[disk.id]?.removeFirst(
-          (perDiskWriteHistory[disk.id]?.count ?? 0) - maxHistoryCount)
+      perDiskReadHistory[disk.id] = readHist
+
+      var writeHist = perDiskWriteHistory[disk.id, default: []]
+      writeHist.append(disk.writeBytesPerSec)
+      let writeExcess = writeHist.count - maxHistoryCount
+      if writeExcess > 0 {
+        writeHist.removeFirst(writeExcess)
       }
+      perDiskWriteHistory[disk.id] = writeHist
     }
 
     // Network history
@@ -285,16 +290,21 @@ actor ProcessMonitor {
 
     // Per-interface history
     for iface in networkMetrics.interfaces {
-      perInterfaceInHistory[iface.id, default: []].append(iface.inBytesPerSec)
-      if perInterfaceInHistory[iface.id, default: []].count > maxHistoryCount {
-        perInterfaceInHistory[iface.id]?.removeFirst(
-          (perInterfaceInHistory[iface.id]?.count ?? 0) - maxHistoryCount)
+      var inHist = perInterfaceInHistory[iface.id, default: []]
+      inHist.append(iface.inBytesPerSec)
+      let inExcess = inHist.count - maxHistoryCount
+      if inExcess > 0 {
+        inHist.removeFirst(inExcess)
       }
-      perInterfaceOutHistory[iface.id, default: []].append(iface.outBytesPerSec)
-      if perInterfaceOutHistory[iface.id, default: []].count > maxHistoryCount {
-        perInterfaceOutHistory[iface.id]?.removeFirst(
-          (perInterfaceOutHistory[iface.id]?.count ?? 0) - maxHistoryCount)
+      perInterfaceInHistory[iface.id] = inHist
+
+      var outHist = perInterfaceOutHistory[iface.id, default: []]
+      outHist.append(iface.outBytesPerSec)
+      let outExcess = outHist.count - maxHistoryCount
+      if outExcess > 0 {
+        outHist.removeFirst(outExcess)
       }
+      perInterfaceOutHistory[iface.id] = outHist
     }
 
     let free = memoryMetrics.total - memoryMetrics.used - memoryMetrics.cached
