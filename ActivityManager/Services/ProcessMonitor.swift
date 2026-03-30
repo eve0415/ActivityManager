@@ -212,8 +212,9 @@ actor ProcessMonitor {
     // CPU history
     let totalCPU = cpuMetrics.user + cpuMetrics.system
     cpuHistory.append(totalCPU)
-    if cpuHistory.count > maxHistoryCount {
-      cpuHistory.removeFirst(cpuHistory.count - maxHistoryCount)
+    let cpuExcess = cpuHistory.count - maxHistoryCount
+    if cpuExcess > 0 {
+      cpuHistory.removeFirst(cpuExcess)
     }
 
     // Memory history
@@ -224,8 +225,9 @@ actor ProcessMonitor {
       memPressure = 0
     }
     memoryHistory.append(memPressure)
-    if memoryHistory.count > maxHistoryCount {
-      memoryHistory.removeFirst(memoryHistory.count - maxHistoryCount)
+    let memExcess = memoryHistory.count - maxHistoryCount
+    if memExcess > 0 {
+      memoryHistory.removeFirst(memExcess)
     }
 
     // Per-core history
@@ -242,12 +244,14 @@ actor ProcessMonitor {
 
     // Disk I/O history
     diskReadHistory.append(diskIO.aggregateReadBytesPerSec)
-    if diskReadHistory.count > maxHistoryCount {
-      diskReadHistory.removeFirst(diskReadHistory.count - maxHistoryCount)
+    let diskReadExcess = diskReadHistory.count - maxHistoryCount
+    if diskReadExcess > 0 {
+      diskReadHistory.removeFirst(diskReadExcess)
     }
     diskWriteHistory.append(diskIO.aggregateWriteBytesPerSec)
-    if diskWriteHistory.count > maxHistoryCount {
-      diskWriteHistory.removeFirst(diskWriteHistory.count - maxHistoryCount)
+    let diskWriteExcess = diskWriteHistory.count - maxHistoryCount
+    if diskWriteExcess > 0 {
+      diskWriteHistory.removeFirst(diskWriteExcess)
     }
 
     // Per-disk history
@@ -266,12 +270,14 @@ actor ProcessMonitor {
 
     // Network history
     netInHistory.append(networkMetrics.aggregateInBytesPerSec)
-    if netInHistory.count > maxHistoryCount {
-      netInHistory.removeFirst(netInHistory.count - maxHistoryCount)
+    let netInExcess = netInHistory.count - maxHistoryCount
+    if netInExcess > 0 {
+      netInHistory.removeFirst(netInExcess)
     }
     netOutHistory.append(networkMetrics.aggregateOutBytesPerSec)
-    if netOutHistory.count > maxHistoryCount {
-      netOutHistory.removeFirst(netOutHistory.count - maxHistoryCount)
+    let netOutExcess = netOutHistory.count - maxHistoryCount
+    if netOutExcess > 0 {
+      netOutHistory.removeFirst(netOutExcess)
     }
 
     // Per-interface history
