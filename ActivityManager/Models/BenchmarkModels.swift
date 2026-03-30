@@ -58,7 +58,7 @@ nonisolated struct BenchmarkTestDefinition: Identifiable, Sendable {
   let invertForLatency: Bool
 }
 
-extension BenchmarkTestDefinition {
+nonisolated extension BenchmarkTestDefinition {
   // swiftlint:disable function_body_length
   static let allTests: [BenchmarkTestDefinition] = {
     let warmup: TimeInterval = 2.0
