@@ -63,23 +63,31 @@ nonisolated struct ProcessEntry: Identifiable, Hashable, Sendable {
   let threadCount: Int32?
   let architecture: String
   let userName: String
-  let diskBytesRead: UInt64?
-  let diskBytesWritten: UInt64?
+  let diskReadRate: Double?
+  let diskWriteRate: Double?
+  var diskPercent: Double?
 
   var memoryMB: Double { Double(memoryBytes ?? 0) / 1_048_576 }
 
   var formattedCPU: FormattedMetric { formatCPU(cpuUsage) }
+  var formattedDiskPercent: FormattedMetric { formatCPU(diskPercent) }
 
   func formattedMemory(binary: Bool) -> FormattedMetric {
     formatBytes(memoryBytes, binary: binary)
   }
 
   func formattedDiskRead(binary: Bool) -> FormattedMetric {
-    formatBytes(diskBytesRead, binary: binary)
+    guard let rate = diskReadRate else {
+      return FormattedMetric(text: "\u{2014}", isAvailable: false)
+    }
+    return FormattedMetric(text: formatThroughput(rate, binary: binary), isAvailable: true)
   }
 
   func formattedDiskWrite(binary: Bool) -> FormattedMetric {
-    formatBytes(diskBytesWritten, binary: binary)
+    guard let rate = diskWriteRate else {
+      return FormattedMetric(text: "\u{2014}", isAvailable: false)
+    }
+    return FormattedMetric(text: formatThroughput(rate, binary: binary), isAvailable: true)
   }
 }
 

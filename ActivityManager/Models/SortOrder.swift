@@ -5,6 +5,7 @@ nonisolated enum SortOrder: String, CaseIterable, Identifiable, Sendable {
   case memory = "Memory"
   case name = "Name"
   case processes = "Processes"
+  case diskPercent = "Disk %"
   case diskRead = "Disk Read"
   case diskWrite = "Disk Write"
 
