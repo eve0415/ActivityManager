@@ -62,6 +62,12 @@ nonisolated private struct DiskSnapshot: Sendable {
   let timestamp: TimeInterval
 }
 
+nonisolated private struct ProcessDiskSnapshot: Sendable {
+  let bytesRead: UInt64
+  let bytesWritten: UInt64
+  let timestamp: UInt64
+}
+
 nonisolated private struct NetSnapshot: Sendable {
   let bytesIn: UInt64
   let bytesOut: UInt64
@@ -84,7 +90,12 @@ actor ProcessMonitor {
   private var cachedCoreLayout: CoreLayout?
   private var lastProcessCount: Int = 0
 
-  // Disk I/O state
+  // Per-process disk I/O rate state
+  private var previousProcessDisk: [ProcessEntry.Identity: ProcessDiskSnapshot] = [:]
+  private var cachedDiskIOResult: DiskIOResult?
+  private var lastSystemDiskRate: Double = 0
+
+  // System disk I/O state
   private var previousDiskStats: [String: DiskSnapshot] = [:]
   private var diskReadHistory: [Double] = []
   private var diskWriteHistory: [Double] = []
@@ -111,6 +122,11 @@ actor ProcessMonitor {
   // MARK: - Public Interface
 
   func snapshot() -> [ProcessEntry] {
+    // Fetch system disk rate first (same-cycle accuracy for Disk % denominator)
+    let diskIO = getDiskIOMetrics()
+    cachedDiskIOResult = diskIO
+    lastSystemDiskRate = diskIO.aggregateReadBytesPerSec + diskIO.aggregateWriteBytesPerSec
+
     let pids = listAllPIDs()
     var entries: [ProcessEntry] = []
     let currentTimestamp = mach_absolute_time()
@@ -124,9 +140,12 @@ actor ProcessMonitor {
     // Prune stale snapshots using composite identity (handles PID reuse)
     let currentIdentities = Set(entries.map(\.id))
     previousSnapshots = previousSnapshots.filter { currentIdentities.contains($0.key) }
+    previousProcessDisk = previousProcessDisk.filter { currentIdentities.contains($0.key) }
 
     return entries
   }
+
+  func currentSystemDiskRate() -> Double { lastSystemDiskRate }
 
   func groupedByApp(
     _ entries: [ProcessEntry], dockAppPIDs: Set<pid_t> = [], currentUserName: String = ""
@@ -152,10 +171,12 @@ actor ProcessMonitor {
       let totalMemory: UInt64? = measuredMemory.isEmpty ? nil : measuredMemory.reduce(0, +)
       let measuredThreads = sortedProcesses.compactMap(\.threadCount)
       let totalThreads: Int32? = measuredThreads.isEmpty ? nil : measuredThreads.reduce(0, +)
-      let measuredDiskRead = sortedProcesses.compactMap(\.diskBytesRead)
-      let totalDiskRead: UInt64? = measuredDiskRead.isEmpty ? nil : measuredDiskRead.reduce(0, +)
-      let measuredDiskWrite = sortedProcesses.compactMap(\.diskBytesWritten)
-      let totalDiskWrite: UInt64? = measuredDiskWrite.isEmpty ? nil : measuredDiskWrite.reduce(0, +)
+      let measuredDiskRead = sortedProcesses.compactMap(\.diskReadRate)
+      let totalDiskReadRate: Double? =
+        measuredDiskRead.isEmpty ? nil : measuredDiskRead.reduce(0.0, +)
+      let measuredDiskWrite = sortedProcesses.compactMap(\.diskWriteRate)
+      let totalDiskWriteRate: Double? =
+        measuredDiskWrite.isEmpty ? nil : measuredDiskWrite.reduce(0.0, +)
       let category = classifyGroup(
         bundlePath: value.info?.bundlePath,
         processes: sortedProcesses,
@@ -171,8 +192,8 @@ actor ProcessMonitor {
         totalCPU: totalCPU,
         totalMemoryBytes: totalMemory,
         totalThreads: totalThreads,
-        totalDiskBytesRead: totalDiskRead,
-        totalDiskBytesWritten: totalDiskWrite
+        totalDiskReadRate: totalDiskReadRate,
+        totalDiskWriteRate: totalDiskWriteRate
       )
     }
   }
@@ -205,7 +226,8 @@ actor ProcessMonitor {
     let memoryMetrics = getMemoryMetrics()
     let cpuMetrics = getCPUMetrics()
     let layout = queryCoreLayout(processorCount: cpuMetrics.perCore.count)
-    let diskIO = getDiskIOMetrics()
+    let diskIO = cachedDiskIOResult ?? getDiskIOMetrics()
+    cachedDiskIOResult = nil
     let volumeInfo = getVolumeInfo()
     let networkMetrics = getNetworkMetrics()
 
@@ -450,8 +472,38 @@ actor ProcessMonitor {
       userName = "\(uid)"
     }
 
-    // Get per-process disk I/O via proc_pid_rusage
+    // Get per-process disk I/O rate via delta
     let (diskBytesRead, diskBytesWritten) = getProcessDiskIO(pid: pid)
+    let diskReadRate: Double?
+    let diskWriteRate: Double?
+
+    if let bytesRead = diskBytesRead, let bytesWritten = diskBytesWritten {
+      let currentDiskSnapshot = ProcessDiskSnapshot(
+        bytesRead: bytesRead, bytesWritten: bytesWritten, timestamp: timestamp)
+
+      if let previous = previousProcessDisk[identity] {
+        let wallDelta = Double(timestamp - previous.timestamp) * timebaseNanos
+        if wallDelta > 0 {
+          let elapsedSec = wallDelta / 1_000_000_000
+          let readDelta = bytesRead >= previous.bytesRead ? bytesRead - previous.bytesRead : 0
+          let writeDelta =
+            bytesWritten >= previous.bytesWritten ? bytesWritten - previous.bytesWritten : 0
+          diskReadRate = Double(readDelta) / elapsedSec
+          diskWriteRate = Double(writeDelta) / elapsedSec
+        } else {
+          diskReadRate = nil
+          diskWriteRate = nil
+        }
+      } else {
+        diskReadRate = nil  // first sample: no delta available
+        diskWriteRate = nil
+      }
+
+      previousProcessDisk[identity] = currentDiskSnapshot
+    } else {
+      diskReadRate = nil  // syscall failed
+      diskWriteRate = nil
+    }
 
     return ProcessEntry(
       id: identity,
@@ -463,8 +515,8 @@ actor ProcessMonitor {
       threadCount: threadCount,
       architecture: architecture,
       userName: userName,
-      diskBytesRead: diskBytesRead,
-      diskBytesWritten: diskBytesWritten
+      diskReadRate: diskReadRate,
+      diskWriteRate: diskWriteRate
     )
   }
 
