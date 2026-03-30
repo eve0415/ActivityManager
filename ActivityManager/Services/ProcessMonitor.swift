@@ -99,9 +99,10 @@ actor ProcessMonitor {
   private var perInterfaceOutHistory: [String: [Double]] = [:]
   private var cachedFriendlyNames: [String: String]?
 
-  private let maxHistoryCount = 150
+  private let maxHistoryCount: Int
 
-  init() {
+  init(maxHistoryCount: Int = 150) {
+    self.maxHistoryCount = maxHistoryCount
     var info = mach_timebase_info_data_t()
     mach_timebase_info(&info)
     self.timebaseNanos = Double(info.numer) / Double(info.denom)
