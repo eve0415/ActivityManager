@@ -52,27 +52,29 @@ struct AppGroupTests {
     #expect(group.category == .app)
   }
 
-  // MARK: - Disk Aggregation
+  // MARK: - Disk Rate Aggregation
 
-  @Test func totalDiskBytesReadAggregatesAllProcesses() {
-    let group = makeGroup(cpuValues: [0, 0, 0], diskReadValues: [100_000, 200_000, 300_000])
-    #expect(group.totalDiskBytesRead == 600_000)
+  @Test func totalDiskReadRateAggregatesAllProcesses() {
+    let group = makeGroup(
+      cpuValues: [0, 0, 0], diskReadRates: [100_000, 200_000, 300_000])
+    #expect(group.totalDiskReadRate == 600_000)
   }
 
-  @Test func totalDiskBytesWrittenAggregatesAllProcesses() {
-    let group = makeGroup(cpuValues: [0, 0, 0], diskWriteValues: [50_000, 100_000, 150_000])
-    #expect(group.totalDiskBytesWritten == 300_000)
+  @Test func totalDiskWriteRateAggregatesAllProcesses() {
+    let group = makeGroup(
+      cpuValues: [0, 0, 0], diskWriteRates: [50_000, 100_000, 150_000])
+    #expect(group.totalDiskWriteRate == 300_000)
   }
 
-  @Test func diskAggregationIsNilWhenAllNil() {
+  @Test func diskRateAggregationIsNilWhenAllNil() {
     let group = makeGroup(cpuValues: [0, 0])
-    #expect(group.totalDiskBytesRead == nil)
-    #expect(group.totalDiskBytesWritten == nil)
+    #expect(group.totalDiskReadRate == nil)
+    #expect(group.totalDiskWriteRate == nil)
   }
 
-  @Test func formattedDiskReadShowsValue() {
-    let group = makeGroup(cpuValues: [0], diskReadValues: [2_500_000_000])
-    #expect(group.formattedDiskRead(binary: false).text == "2.5 GB")
+  @Test func formattedDiskReadShowsRate() {
+    let group = makeGroup(cpuValues: [0], diskReadRates: [2_500_000])
+    #expect(group.formattedDiskRead(binary: false).text == "2.5 MB/s")
     #expect(group.formattedDiskRead(binary: false).isAvailable == true)
   }
 
@@ -86,8 +88,8 @@ struct AppGroupTests {
     cpuValues: [Double?] = [0],
     memoryValues: [UInt64?]? = nil,
     threadValues: [Int32?]? = nil,
-    diskReadValues: [UInt64?]? = nil,
-    diskWriteValues: [UInt64?]? = nil,
+    diskReadRates: [Double?]? = nil,
+    diskWriteRates: [Double?]? = nil,
     category: ProcessCategory = .app
   ) -> AppGroup {
     let processes = cpuValues.enumerated().map { index, cpu in
@@ -101,8 +103,8 @@ struct AppGroupTests {
         threadCount: threadValues?[index] ?? 1,
         architecture: "arm64",
         userName: "root",
-        diskBytesRead: diskReadValues?[index],
-        diskBytesWritten: diskWriteValues?[index]
+        diskReadRate: diskReadRates?[index],
+        diskWriteRate: diskWriteRates?[index]
       )
     }
     let measuredCPUs = processes.compactMap(\.cpuUsage)
@@ -111,10 +113,11 @@ struct AppGroupTests {
     let totalMemory: UInt64? = measuredMemory.isEmpty ? nil : measuredMemory.reduce(0, +)
     let measuredThreads = processes.compactMap(\.threadCount)
     let totalThreads: Int32? = measuredThreads.isEmpty ? nil : measuredThreads.reduce(0, +)
-    let measuredDiskRead = processes.compactMap(\.diskBytesRead)
-    let totalDiskRead: UInt64? = measuredDiskRead.isEmpty ? nil : measuredDiskRead.reduce(0, +)
-    let measuredDiskWrite = processes.compactMap(\.diskBytesWritten)
-    let totalDiskWrite: UInt64? = measuredDiskWrite.isEmpty ? nil : measuredDiskWrite.reduce(0, +)
+    let measuredDiskRead = processes.compactMap(\.diskReadRate)
+    let totalDiskRead: Double? = measuredDiskRead.isEmpty ? nil : measuredDiskRead.reduce(0.0, +)
+    let measuredDiskWrite = processes.compactMap(\.diskWriteRate)
+    let totalDiskWrite: Double? =
+      measuredDiskWrite.isEmpty ? nil : measuredDiskWrite.reduce(0.0, +)
     return AppGroup(
       id: "com.test.app",
       displayName: "Test App",
@@ -124,8 +127,8 @@ struct AppGroupTests {
       totalCPU: totalCPU,
       totalMemoryBytes: totalMemory,
       totalThreads: totalThreads,
-      totalDiskBytesRead: totalDiskRead,
-      totalDiskBytesWritten: totalDiskWrite
+      totalDiskReadRate: totalDiskRead,
+      totalDiskWriteRate: totalDiskWrite
     )
   }
 }

@@ -51,11 +51,11 @@ struct SectionedSortTests {
     viewModel.sortAscending = false
     await viewModel.refresh()
 
-    let bgDiskRead = viewModel.backgroundSection.map { $0.totalDiskBytesRead ?? 0 }
+    let bgDiskRead = viewModel.backgroundSection.map { $0.totalDiskReadRate ?? 0 }
     for i in 0..<(bgDiskRead.count - 1) {
       #expect(
         bgDiskRead[i] >= bgDiskRead[i + 1],
-        "Background section should be sorted by disk read descending")
+        "Background section should be sorted by disk read rate descending")
     }
   }
 
@@ -65,11 +65,11 @@ struct SectionedSortTests {
     viewModel.sortAscending = false
     await viewModel.refresh()
 
-    let bgDiskWrite = viewModel.backgroundSection.map { $0.totalDiskBytesWritten ?? 0 }
+    let bgDiskWrite = viewModel.backgroundSection.map { $0.totalDiskWriteRate ?? 0 }
     for i in 0..<(bgDiskWrite.count - 1) {
       #expect(
         bgDiskWrite[i] >= bgDiskWrite[i + 1],
-        "Background section should be sorted by disk write descending")
+        "Background section should be sorted by disk write rate descending")
     }
   }
 

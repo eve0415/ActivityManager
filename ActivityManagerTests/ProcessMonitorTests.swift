@@ -207,11 +207,30 @@ struct ProcessMonitorTests {
 
   // MARK: - Per-Process Disk
 
-  @Test func snapshotIncludesDiskFields() async {
+  @Test func firstSnapshotHasNilDiskRates() async {
     let monitor = ProcessMonitor()
     let entries = await monitor.snapshot()
-    // At least some processes should have disk data
-    let hasDisk = entries.contains { $0.diskBytesRead != nil }
-    #expect(hasDisk, "At least some processes should report disk I/O")
+    // First snapshot has no previous data, so all disk rates should be nil
+    for entry in entries {
+      #expect(entry.diskReadRate == nil, "First snapshot should have nil disk read rate")
+      #expect(entry.diskWriteRate == nil, "First snapshot should have nil disk write rate")
+    }
+  }
+
+  @Test func secondSnapshotHasDiskRates() async {
+    let monitor = ProcessMonitor()
+    _ = await monitor.snapshot()
+    try? await Task.sleep(for: .milliseconds(500))
+    let entries = await monitor.snapshot()
+    // At least some processes should now have non-nil disk rates
+    let hasDiskRate = entries.contains { $0.diskReadRate != nil }
+    #expect(hasDiskRate, "Second snapshot should have disk rates for some processes")
+  }
+
+  @Test func systemDiskRateIsNonNegative() async {
+    let monitor = ProcessMonitor()
+    _ = await monitor.snapshot()
+    let rate = await monitor.currentSystemDiskRate()
+    #expect(rate >= 0, "System disk rate should be non-negative")
   }
 }

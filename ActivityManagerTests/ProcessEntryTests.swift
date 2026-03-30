@@ -113,23 +113,36 @@ struct ProcessEntryTests {
     #expect(entry.formattedDiskRead(binary: false).isAvailable == false)
   }
 
-  @Test func formattedDiskReadShowsValueWhenAvailable() {
-    let entry = makeEntry(diskBytesRead: 2_500_000_000)
-    #expect(entry.formattedDiskRead(binary: false).text == "2.5 GB")
+  @Test func formattedDiskReadShowsRateWhenAvailable() {
+    let entry = makeEntry(diskReadRate: 2_500_000)
+    #expect(entry.formattedDiskRead(binary: false).text == "2.5 MB/s")
     #expect(entry.formattedDiskRead(binary: false).isAvailable == true)
   }
 
-  @Test func formattedDiskWriteShowsValueWhenAvailable() {
-    let entry = makeEntry(diskBytesWritten: 500_000_000)
-    #expect(entry.formattedDiskWrite(binary: false).text == "500 MB")
+  @Test func formattedDiskWriteShowsRateWhenAvailable() {
+    let entry = makeEntry(diskWriteRate: 500_000)
+    #expect(entry.formattedDiskWrite(binary: false).text == "500.0 KB/s")
+  }
+
+  @Test func formattedDiskPercentShowsDashForNil() {
+    let entry = makeEntry()
+    #expect(entry.formattedDiskPercent.text == "\u{2014}")
+    #expect(entry.formattedDiskPercent.isAvailable == false)
+  }
+
+  @Test func formattedDiskPercentShowsValueWhenSet() {
+    var entry = makeEntry(diskReadRate: 1000)
+    entry.diskPercent = 45.3
+    #expect(entry.formattedDiskPercent.text == "45.3%")
+    #expect(entry.formattedDiskPercent.isAvailable == true)
   }
 
   private func makeEntry(
     pid: pid_t = 1,
     cpu: Double? = 0,
     memoryBytes: UInt64? = 0,
-    diskBytesRead: UInt64? = nil,
-    diskBytesWritten: UInt64? = nil
+    diskReadRate: Double? = nil,
+    diskWriteRate: Double? = nil
   ) -> ProcessEntry {
     ProcessEntry(
       id: .init(pid: pid, startTime: 0),
@@ -141,8 +154,8 @@ struct ProcessEntryTests {
       threadCount: 1,
       architecture: "Apple",
       userName: "root",
-      diskBytesRead: diskBytesRead,
-      diskBytesWritten: diskBytesWritten
+      diskReadRate: diskReadRate,
+      diskWriteRate: diskWriteRate
     )
   }
 }

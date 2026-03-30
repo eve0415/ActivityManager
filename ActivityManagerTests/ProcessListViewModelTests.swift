@@ -54,8 +54,8 @@ struct ProcessListViewModelTests {
       totalCPU: 0,
       totalMemoryBytes: 0,
       totalThreads: 0,
-      totalDiskBytesRead: nil,
-      totalDiskBytesWritten: nil
+      totalDiskReadRate: nil,
+      totalDiskWriteRate: nil
     )
 
     let icon1 = viewModel.icon(for: group)
