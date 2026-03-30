@@ -236,10 +236,13 @@ actor ProcessMonitor {
       perCoreHistory = [[Double]](repeating: [], count: coreCount)
     }
     for i in 0..<coreCount {
-      perCoreHistory[i].append(cpuMetrics.perCore[i])
-      if perCoreHistory[i].count > maxHistoryCount {
-        perCoreHistory[i].removeFirst(perCoreHistory[i].count - maxHistoryCount)
+      var coreHist = perCoreHistory[i]
+      coreHist.append(cpuMetrics.perCore[i])
+      let coreExcess = coreHist.count - maxHistoryCount
+      if coreExcess > 0 {
+        coreHist.removeFirst(coreExcess)
       }
+      perCoreHistory[i] = coreHist
     }
 
     // Disk I/O history
