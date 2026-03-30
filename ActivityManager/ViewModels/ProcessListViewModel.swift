@@ -64,8 +64,10 @@ final class ProcessListViewModel {
 
   // Per-section damping state
   private var dampingState:
-    [ProcessCategory: (lastValues: [String: (cpu: Double, memory: UInt64)], lastOrder: [String])] =
-      [:]
+    [ProcessCategory: (
+      lastValues: [String: (cpu: Double, memory: UInt64, diskRate: Double, diskPercent: Double)],
+      lastOrder: [String]
+    )] = [:]
 
   // MARK: - Settings (read from UserDefaults)
 
@@ -140,10 +142,27 @@ final class ProcessListViewModel {
         .map(\.processIdentifier)
     )
 
-    let groups = await monitor.groupedByApp(
+    var groups = await monitor.groupedByApp(
       entries, dockAppPIDs: dockPIDs, currentUserName: NSUserName())
+    let systemDiskRate = await monitor.currentSystemDiskRate()
     await monitor.updateProcessCount(entries.count)
     let metrics = await monitor.systemMetrics()
+
+    // Enrich groups and processes with Disk %
+    for i in groups.indices {
+      for j in groups[i].processes.indices {
+        let readRate = groups[i].processes[j].diskReadRate ?? 0
+        let writeRate = groups[i].processes[j].diskWriteRate ?? 0
+        let total = readRate + writeRate
+        if groups[i].processes[j].diskReadRate != nil {
+          groups[i].processes[j].diskPercent =
+            systemDiskRate > 0 ? (total / systemDiskRate) * 100 : 0
+        }
+      }
+      let measuredPercents = groups[i].processes.compactMap(\.diskPercent)
+      groups[i].totalDiskPercent =
+        measuredPercents.isEmpty ? nil : measuredPercents.reduce(0.0, +)
+    }
 
     self.appGroups = applyFiltersAndSort(groups)
     self.systemMetrics = metrics
@@ -195,17 +214,23 @@ final class ProcessListViewModel {
       return groups.sorted {
         asc ? $0.processCount < $1.processCount : $0.processCount > $1.processCount
       }
+    case .diskPercent:
+      return groups.sorted {
+        asc
+          ? ($0.totalDiskPercent ?? 0) < ($1.totalDiskPercent ?? 0)
+          : ($0.totalDiskPercent ?? 0) > ($1.totalDiskPercent ?? 0)
+      }
     case .diskRead:
       return groups.sorted {
         asc
-          ? ($0.totalDiskBytesRead ?? 0) < ($1.totalDiskBytesRead ?? 0)
-          : ($0.totalDiskBytesRead ?? 0) > ($1.totalDiskBytesRead ?? 0)
+          ? ($0.totalDiskReadRate ?? 0) < ($1.totalDiskReadRate ?? 0)
+          : ($0.totalDiskReadRate ?? 0) > ($1.totalDiskReadRate ?? 0)
       }
     case .diskWrite:
       return groups.sorted {
         asc
-          ? ($0.totalDiskBytesWritten ?? 0) < ($1.totalDiskBytesWritten ?? 0)
-          : ($0.totalDiskBytesWritten ?? 0) > ($1.totalDiskBytesWritten ?? 0)
+          ? ($0.totalDiskWriteRate ?? 0) < ($1.totalDiskWriteRate ?? 0)
+          : ($0.totalDiskWriteRate ?? 0) > ($1.totalDiskWriteRate ?? 0)
       }
     }
   }
@@ -225,7 +250,14 @@ final class ProcessListViewModel {
       dampingState[category] = (
         lastValues: Dictionary(
           uniqueKeysWithValues: ideallySorted.map {
-            ($0.id, (cpu: $0.totalCPU ?? 0, memory: $0.totalMemoryBytes ?? 0))
+            (
+              $0.id,
+              (
+                cpu: $0.totalCPU ?? 0, memory: $0.totalMemoryBytes ?? 0,
+                diskRate: ($0.totalDiskReadRate ?? 0) + ($0.totalDiskWriteRate ?? 0),
+                diskPercent: $0.totalDiskPercent ?? 0
+              )
+            )
           }),
         lastOrder: ideallySorted.map(\.id)
       )
@@ -235,6 +267,8 @@ final class ProcessListViewModel {
     let lastValues = state?.lastValues ?? [:]
     let cpuThreshold = 2.0
     let memoryThreshold: UInt64 = 50 * 1_048_576
+    let diskRateThreshold = 100.0 * 1024  // 100 KB/s
+    let diskPercentThreshold = 2.0
 
     var shouldResort = false
     for group in ideallySorted {
@@ -245,7 +279,12 @@ final class ProcessListViewModel {
           currentMem > last.memory
           ? currentMem - last.memory
           : last.memory - currentMem
-        if cpuDelta > cpuThreshold || memDelta > memoryThreshold {
+        let currentDiskRate = (group.totalDiskReadRate ?? 0) + (group.totalDiskWriteRate ?? 0)
+        let diskRateDelta = abs(currentDiskRate - last.diskRate)
+        let diskPercentDelta = abs((group.totalDiskPercent ?? 0) - last.diskPercent)
+        if cpuDelta > cpuThreshold || memDelta > memoryThreshold
+          || diskRateDelta > diskRateThreshold || diskPercentDelta > diskPercentThreshold
+        {
           shouldResort = true
           break
         }
@@ -278,7 +317,14 @@ final class ProcessListViewModel {
     dampingState[category] = (
       lastValues: Dictionary(
         uniqueKeysWithValues: result.map {
-          ($0.id, (cpu: $0.totalCPU ?? 0, memory: $0.totalMemoryBytes ?? 0))
+          (
+            $0.id,
+            (
+              cpu: $0.totalCPU ?? 0, memory: $0.totalMemoryBytes ?? 0,
+              diskRate: ($0.totalDiskReadRate ?? 0) + ($0.totalDiskWriteRate ?? 0),
+              diskPercent: $0.totalDiskPercent ?? 0
+            )
+          )
         }),
       lastOrder: result.map(\.id)
     )
