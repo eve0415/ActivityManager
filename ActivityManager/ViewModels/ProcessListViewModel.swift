@@ -5,6 +5,7 @@ import Observation
 nonisolated enum Tab: String, Sendable {
   case processes
   case performance
+  case benchmark
 }
 
 nonisolated enum PerformanceMetric: String, CaseIterable, Identifiable, Sendable {
