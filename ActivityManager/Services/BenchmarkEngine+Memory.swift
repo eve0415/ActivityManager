@@ -7,7 +7,7 @@ extension BenchmarkEngine {
 
   // MARK: - Sequential Bandwidth (256MB memcpy)
 
-  func memSequentialBandwidth() -> Double {
+  nonisolated func memSequentialBandwidth() -> Double {
     let bufferSize = 256 * 1024 * 1024  // 256 MB
     let src = UnsafeMutableRawPointer.allocate(byteCount: bufferSize, alignment: 64)
     let dst = UnsafeMutableRawPointer.allocate(byteCount: bufferSize, alignment: 64)
@@ -84,7 +84,7 @@ extension BenchmarkEngine {
 
   // MARK: - Allocation Pressure (malloc/free burst)
 
-  func memAllocationPressure() -> Double {
+  nonisolated func memAllocationPressure() -> Double {
     let sizes = [64, 256, 1024, 4096, 16384]
     var allocCount = 0
 

@@ -7,7 +7,7 @@ extension BenchmarkEngine {
 
   // MARK: - Matrix Multiply (512x512 Double, tiled)
 
-  func cpuMatrixMultiply() -> Double {
+  nonisolated func cpuMatrixMultiply() -> Double {
     let n = 512
     let count = n * n
     var a = [Double](repeating: 0, count: count)
@@ -44,7 +44,7 @@ extension BenchmarkEngine {
 
   // MARK: - Prime Sieve (Eratosthenes, 10M)
 
-  func cpuPrimeSieve() -> Double {
+  nonisolated func cpuPrimeSieve() -> Double {
     let limit = 10_000_000
     var sieve = [Bool](repeating: true, count: limit + 1)
     sieve[0] = false
@@ -69,7 +69,7 @@ extension BenchmarkEngine {
 
   // MARK: - LZ Compression (1MB block, LZ4)
 
-  func cpuLZCompress() -> Double {
+  nonisolated func cpuLZCompress() -> Double {
     let blockSize = 1_048_576  // 1 MB
     var data = Data(count: blockSize)
     // Semi-compressible pattern
@@ -86,7 +86,7 @@ extension BenchmarkEngine {
 
   // MARK: - Array Sort (2M UInt64, Fisher-Yates + sort)
 
-  func cpuArraySort() -> Double {
+  nonisolated func cpuArraySort() -> Double {
     let count = 2_000_000
     var array = [UInt64](repeating: 0, count: count)
 
@@ -104,7 +104,7 @@ extension BenchmarkEngine {
 
   // MARK: - SIMD via Accelerate (1024x1024 cblas_dgemm)
 
-  func cpuSIMDMultiply() -> Double {
+  nonisolated func cpuSIMDMultiply() -> Double {
     let size = 1024
     let n = Int32(size)
     let count = size * size

@@ -395,7 +395,7 @@ actor BenchmarkEngine {
     guard size > 0 else { return nil }
     var buffer = [CChar](repeating: 0, count: size)
     sysctlbyname(name, &buffer, &size, nil, 0)
-    return String(cString: buffer)
+    return String(decoding: buffer.prefix(while: { $0 != 0 }).map(UInt8.init), as: UTF8.self)
   }
 
   private func queryCoreLayout() -> CoreLayout {
