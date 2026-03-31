@@ -117,12 +117,18 @@ extension BenchmarkEngine {
       b[i] = Double((i &* 13 &+ 5) % 997) * 0.001
     }
 
-    cblas_dgemm(
-      CblasRowMajor, CblasNoTrans, CblasNoTrans,
-      n, n, n,
-      1.0, &a, n, &b, n,
-      0.0, &c, n
-    )
+    a.withUnsafeBufferPointer { aPtr in
+      b.withUnsafeBufferPointer { bPtr in
+        c.withUnsafeMutableBufferPointer { cPtr in
+          vDSP_mmulD(
+            aPtr.baseAddress!, 1,
+            bPtr.baseAddress!, 1,
+            cPtr.baseAddress!, 1,
+            vDSP_Length(size), vDSP_Length(size), vDSP_Length(size)
+          )
+        }
+      }
+    }
 
     _ = c.last  // prevent dead code elimination
     return Double(2 * Int(n) * Int(n) * Int(n))  // FLOPs

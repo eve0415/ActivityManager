@@ -41,7 +41,7 @@ extension BenchmarkEngine {
     // Get assigned port
     var boundAddr = sockaddr_in()
     var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
-    withUnsafeMutablePointer(to: &boundAddr) { ptr in
+    _ = withUnsafeMutablePointer(to: &boundAddr) { ptr in
       ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
         getsockname(serverFD, sa, &addrLen)
       }
@@ -80,7 +80,7 @@ extension BenchmarkEngine {
     }
 
     // Set non-blocking on accept socket for receiver
-    fcntl(acceptFD, F_SETFL, O_NONBLOCK)
+    _ = fcntl(acceptFD, F_SETFL, O_NONBLOCK)
 
     defer {
       Darwin.close(acceptFD)
@@ -172,7 +172,7 @@ extension BenchmarkEngine {
 
     var boundAddr = sockaddr_in()
     var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
-    withUnsafeMutablePointer(to: &boundAddr) { ptr in
+    _ = withUnsafeMutablePointer(to: &boundAddr) { ptr in
       ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
         getsockname(recvFD, sa, &addrLen)
       }
@@ -187,7 +187,7 @@ extension BenchmarkEngine {
     }
 
     // Set non-blocking on receiver
-    fcntl(recvFD, F_SETFL, O_NONBLOCK)
+    _ = fcntl(recvFD, F_SETFL, O_NONBLOCK)
 
     defer {
       Darwin.close(sendFD)
@@ -297,7 +297,7 @@ extension BenchmarkEngine {
 
     var boundAddr = sockaddr_in()
     var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
-    withUnsafeMutablePointer(to: &boundAddr) { ptr in
+    _ = withUnsafeMutablePointer(to: &boundAddr) { ptr in
       ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
         getsockname(serverFD, sa, &addrLen)
       }

@@ -28,7 +28,7 @@ extension BenchmarkEngine {
     }
 
     // Bypass OS buffer cache for accurate raw throughput
-    fcntl(fd, F_NOCACHE, 1)
+    _ = fcntl(fd, F_NOCACHE, 1)
 
     let buffer = UnsafeMutableRawPointer.allocate(byteCount: chunkSize, alignment: 4096)
     defer { buffer.deallocate() }
